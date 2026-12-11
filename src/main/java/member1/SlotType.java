@@ -4,7 +4,7 @@ public enum SlotType {
     SMALL("Small Slot (Bikes)", "[s]"),
     REGULAR("Regular Slot (Cars)", "[ ]"),
     LARGE("Large Slot (SUVs)", "[L]"),
-    EV_CHARGING("EV Charging Slot", "[⚡]");
+    EV_CHARGING("EV Charging Slot", "[Ev]");
 
     private final String displayName;
     private final String displaySymbol;

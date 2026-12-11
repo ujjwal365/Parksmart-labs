@@ -18,17 +18,14 @@ import java.time.LocalDateTime;
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
- * ============================================================================
- * MEMBER 1 (Backbone) - ParkingGarage Tests
- * ============================================================================
- * Yeh test class ParkingGarage ke complete lifecycle ko test karti hai:
+ * MEMBER 1 (Backbone) - ParkingGarage Tests:
+ 
  * 1. Gaadi park karna (slot update, active ticket, count badhna)
- * 2. Duplicate plate par DuplicateVehicleException aana
+ * 2. Duplicate plate par DuplicateVehicleException lana
  * 3. Plate se gaadi dhoondhna
  * 4. Missing gaadi par VehicleNotFoundException aana
  * 5. Exit par slot khaali hona, ticket close hona, revenue update hona
  * 6. Total revenue ka sahi hisaab jodna
- * ============================================================================
  */
 class ParkingGarageTest {
 

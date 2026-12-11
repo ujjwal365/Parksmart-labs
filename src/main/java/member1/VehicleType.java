@@ -83,4 +83,18 @@ public enum VehicleType {
     public boolean isFallback(SlotType slotType) {
         return slotType != preferredSlotType;
     }
+
+    // Case-insensitive string (jaise "car", "Car", "EV") ko safely VehicleType enum me badalne ke liye.
+    public static VehicleType fromString(String input) {
+        if (input == null || input.isBlank()) {
+            throw new IllegalArgumentException("Vehicle type cannot be empty.");
+        }
+        String normalized = input.trim().toUpperCase();
+        for (VehicleType type : values()) {
+            if (type.name().equals(normalized)) {
+                return type;
+            }
+        }
+        throw new IllegalArgumentException("Unknown vehicle type: " + input + ". Allowed: BIKE, CAR, SUV, EV.");
+    }
 }

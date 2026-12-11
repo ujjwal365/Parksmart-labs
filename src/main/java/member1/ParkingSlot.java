@@ -10,6 +10,7 @@ public class ParkingSlot {
     private final SlotType slotType;
     private Vehicle currentVehicle;
     private boolean underMaintenance = false;
+    private boolean reserved = false;
 
     //har slot  ko uska floor, slot number aur slot type dene ke liye.
     public ParkingSlot(int floor, int slotNumber, SlotType slotType) {
@@ -27,9 +28,22 @@ public class ParkingSlot {
         return currentVehicle != null;
     }
 
-    //Check karta hai ki slot nayi gaadi ke liye ready hai ya nahi.
+    //Check karta hai ki slot nayi gaadi ke liye ready hai ya nahi (khaali + maintenance-free + unreserved).
     public boolean isAvailable() {
-        return currentVehicle == null && !underMaintenance;
+        return currentVehicle == null && !underMaintenance && !reserved;
+    }
+
+    // Check karta hai ki slot kisi incoming gaadi ke liye pehle se reserved hai ya nahi.
+    public boolean isReserved() {
+        return reserved;
+    }
+
+    // Slot ko reserve ya unreserve karne ke liye (occupied ya maintenance slot reserve nahi ho sakta).
+    public void setReserved(boolean reserved) {
+        if (reserved && (isOccupied() || underMaintenance)) {
+            throw new IllegalStateException("Slot " + getId() + " cannot be reserved while occupied or under maintenance.");
+        }
+        this.reserved = reserved;
     }
 
     // Pata karne ke liye ki yeh slot repair/maintenance me band hai ya chalu hai.
@@ -46,6 +60,9 @@ public class ParkingSlot {
     public void park(Vehicle vehicle) {
         if (underMaintenance) {
             throw new IllegalStateException("Slot " + getId() + " is under maintenance and cannot be used for parking!");
+        }
+        if (reserved) {
+            throw new IllegalStateException("Slot " + getId() + " is reserved and cannot be used for walk-in parking!");
         }
         if (isOccupied()) {
             throw new IllegalStateException("Slot " + getId() + " is already occupied!");
@@ -85,10 +102,13 @@ public class ParkingSlot {
     }
 
     //2 D console map me dikhane ke liye short symbol deta hai:
-    //[X] = Maintenance, [B]/[C]/[S]/[E] = Gaadi khadi hai.
+    //[X] = Maintenance, [R] = Reserved, [B]/[C]/[S]/[E] = Gaadi khadi hai.
     public String getDisplaySymbol() {
         if (underMaintenance) {
             return "[X]";
+        }
+        if (reserved) {
+            return "[R]";
         }
         if (isOccupied()) {
             switch (currentVehicle.getType()) {
@@ -122,6 +142,8 @@ public class ParkingSlot {
         String status;
         if (underMaintenance) {
             status = "MAINTENANCE";
+        } else if (reserved) {
+            status = "RESERVED";
         } else if (isOccupied()) {
             status = "Occupied by " + currentVehicle;
         } else {

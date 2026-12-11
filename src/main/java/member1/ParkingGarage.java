@@ -1,5 +1,4 @@
 package member1;
-
 import member2.FeeBreakdown;
 import member2.FeeCalculator;
 import member2.SlotAllocator;
@@ -27,7 +26,7 @@ public class ParkingGarage {
     // 1. 2D Array -> Garage ka physical layout (Floor x Slot)
     private final ParkingSlot[][] grid;
 
-    // 2. HashMap -> Abhi andar khadi gaadiyon ka O(1) instant record (Plate -> Ticket)
+    // 2. HashMap -> Abhi andar khadi gaadiyon ka instant record (Plate -> Ticket)
     private final HashMap<String, Ticket> activeTickets;
 
     // 3. ArrayList -> Checkout ho chuki gaadiyon ka ordered audit history
@@ -35,6 +34,9 @@ public class ParkingGarage {
 
     // 4. Set (HashSet) -> Ab tak visit karne wali unique number plates (no duplicates!)
     private final Set<String> uniqueVisitors;
+
+    // 5. Set (HashSet) -> VIP / Monthly Pass gaadiyon ki normalized number plates
+    private final Set<String> vipPlates;
 
     // Member 2 helpers (Slot allocation algorithm aur Fee billing rules)
     private final SlotAllocator slotAllocator;
@@ -59,6 +61,7 @@ public class ParkingGarage {
         this.activeTickets = new HashMap<>();
         this.ticketHistory = new ArrayList<>();
         this.uniqueVisitors = new HashSet<>();
+        this.vipPlates = new HashSet<>();
         this.slotAllocator = new SlotAllocator();
         this.feeCalculator = new FeeCalculator();
 
@@ -72,10 +75,6 @@ public class ParkingGarage {
             }
         }
     }
-    //   Index 0, 1 -> SMALL (Bikes)
-    //   Index 2..6 -> REGULAR (Cars)
-    //   Index 7    -> LARGE (SUVs)
-    //   Index 8, 9 -> EV_CHARGING (Electric Vehicles)
     public static SlotType determineSlotType(int slotIndex) {
         if (slotIndex == 0 || slotIndex == 1) {
             return SlotType.SMALL;
@@ -87,8 +86,6 @@ public class ParkingGarage {
             return SlotType.EV_CHARGING;
         }
     }
-
-    //Plate se spaces hatane aur CAPITAL letters karne ke liye,
     // taaki exitVehicle() aur findVehicle() me same code repeat na ho aur HashMap key hamesha match kare.
     private String normalizePlate(String licensePlate) {
         if (licensePlate == null) {
@@ -142,15 +139,13 @@ public class ParkingGarage {
     public Ticket exitVehicle(String licensePlate) throws VehicleNotFoundException {
         return exitVehicle(licensePlate, LocalDateTime.now());
     }
-
-    //Gaadi bahar nikalne ka 4-step checkout flow — bill banana, slot khali karna,
     // HashMap se hatana aur ArrayList history me save karna.
     public synchronized Ticket exitVehicle(String licensePlate, LocalDateTime exitTime)
             throws VehicleNotFoundException {
 
         String plate = normalizePlate(licensePlate);
 
-        // Step 1: HashMap se O(1) speed me active ticket nikalna
+        // Step 1: HashMap se  speed me active ticket nikalna
         Ticket ticket = activeTickets.get(plate);
         if (ticket == null) {
             throw new VehicleNotFoundException("Vehicle '" + plate + "' not found in garage!");
@@ -159,7 +154,7 @@ public class ParkingGarage {
         // Step 2: Member 2 ke FeeCalculator se parking + EV charging bill nikalna
         FeeBreakdown fee = feeCalculator.calculateFee(ticket, exitTime);
 
-        // Step 3: Physical slot ko khali (vacate) karna taaki agli gaadi park ho sake
+        // Step 3: Physical slot ko khali karna taaki agli gaadi park ho sake
         ticket.getSlot().vacate();
 
         // Step 4: Ticket band karna, HashMap se hatana, ArrayList history me daalna, aur revenue (fee + fine) jodna
@@ -228,6 +223,7 @@ public class ParkingGarage {
         activeTickets.clear();
         ticketHistory.clear();
         uniqueVisitors.clear();
+        vipPlates.clear();
         totalRevenue = 0.0;
         peakOccupancy = 0;
         buildGrid(grid.length, grid[0].length);
@@ -246,7 +242,6 @@ public class ParkingGarage {
     public FeeCalculator getFeeCalculator()  { return feeCalculator; }
     public int getPeakOccupancy()            { return peakOccupancy; }
 
-    // unmodifiableList / unmodifiableMap isliye return karte hain taaki koi bhi history ya activeTickets delete na kar sake.
     public List<Ticket> getHistory()              { return Collections.unmodifiableList(ticketHistory); }
     public Map<String, Ticket> getActiveTickets() { return Collections.unmodifiableMap(activeTickets); }
 
@@ -291,8 +286,6 @@ public class ParkingGarage {
         }
         return maintenanceIds;
     }
-
-    //Har VehicleType (BIKE, CAR, SUV, EV) ki kitni gaadiyaan abhi andar hain, uska summary HashMap deta hai.
     public HashMap<VehicleType, Integer> getActiveVehicleCountByType() {
         HashMap<VehicleType, Integer> counts = new HashMap<>();
         for (VehicleType type : VehicleType.values()) {
@@ -366,5 +359,109 @@ public class ParkingGarage {
                 ticketHistory.size(),
                 peakOccupancy
         );
+    }
+
+    // Slot ID (e.g. "F0-S03") ke zariye kisi bay ko maintenance mode ON/OFF karne ke liye.
+    public synchronized void setSlotMaintenance(String slotId, boolean underMaintenance) {
+        ParkingSlot slot = findSlotById(slotId)
+                .orElseThrow(() -> new IllegalArgumentException("Slot not found: " + slotId));
+        if (underMaintenance && slot.isOccupied()) {
+            throw new IllegalStateException("Cannot put occupied slot " + slot.getId() + " under maintenance.");
+        }
+        if (underMaintenance && slot.isReserved()) {
+            slot.setReserved(false);
+        }
+        slot.setUnderMaintenance(underMaintenance);
+    }
+
+    // Kisi khaali slot ko incoming gaadi ke liye reserve karne ke liye (taaki walk-in gaadi waha park na ho).
+    public synchronized void reserveSlot(String slotId) {
+        ParkingSlot slot = findSlotById(slotId)
+                .orElseThrow(() -> new IllegalArgumentException("Slot not found: " + slotId));
+        slot.setReserved(true);
+    }
+
+    // Pehle se ki gayi slot reservation cancel karne ke liye.
+    public synchronized void cancelReservation(String slotId) {
+        ParkingSlot slot = findSlotById(slotId)
+                .orElseThrow(() -> new IllegalArgumentException("Slot not found: " + slotId));
+        slot.setReserved(false);
+    }
+
+    // Abhi jitne slots reserved hain unke IDs (e.g. "F0-S02") ek Set me return karta hai.
+    public Set<String> getReservedSlotIds() {
+        Set<String> reservedIds = new HashSet<>();
+        for (int f = 0; f < grid.length; f++) {
+            for (int s = 0; s < grid[f].length; s++) {
+                if (grid[f][s].isReserved()) {
+                    reservedIds.add(grid[f][s].getId());
+                }
+            }
+        }
+        return reservedIds;
+    }
+
+    // Floor-wise check karne ke liye ki kisi ek floor par kitne slots abhi khaali aur available hain.
+    public int getAvailableCountByFloor(int floor) {
+        if (floor < 0 || floor >= grid.length) {
+            throw new IllegalArgumentException("Invalid floor: " + floor);
+        }
+        int count = 0;
+        for (ParkingSlot slot : grid[floor]) {
+            if (slot.isAvailable()) {
+                count++;
+            }
+        }
+        return count;
+    }
+
+    // SlotType-wise (e.g. kitne EV_CHARGING ya SMALL slots khaali hain) available count nikalne ke liye.
+    public int getAvailableCountByType(SlotType type) {
+        Objects.requireNonNull(type, "SlotType cannot be null.");
+        int count = 0;
+        for (int f = 0; f < grid.length; f++) {
+            for (int s = 0; s < grid[f].length; s++) {
+                if (grid[f][s].getSlotType() == type && grid[f][s].isAvailable()) {
+                    count++;
+                }
+            }
+        }
+        return count;
+    }
+
+    // VIP / Monthly Pass list me nayi gaadi ki plate add karne ke liye.
+    public synchronized void addVipPlate(String licensePlate) {
+        String normalized = normalizePlate(licensePlate);
+        if (normalized.isEmpty()) {
+            throw new IllegalArgumentException("License plate cannot be empty.");
+        }
+        vipPlates.add(normalized);
+    }
+
+    // VIP / Monthly Pass list se kisi gaadi ki plate hatane ke liye.
+    public synchronized boolean removeVipPlate(String licensePlate) {
+        return vipPlates.remove(normalizePlate(licensePlate));
+    }
+
+    // Instant O(1) check ki koi gaadi VIP / Monthly Pass holder hai ya nahi.
+    public boolean isVip(String licensePlate) {
+        return vipPlates.contains(normalizePlate(licensePlate));
+    }
+
+    // Saare registered VIP plates ka read-only Set deta hai.
+    public Set<String> getVipPlates() {
+        return Collections.unmodifiableSet(vipPlates);
+    }
+
+    // Ab tak wrong-slot parking se kul kitna fine collect hua hai (completed + active tickets) nikalne ke liye.
+    public double getTotalFinesCollected() {
+        double fines = 0.0;
+        for (Ticket ticket : ticketHistory) {
+            fines += ticket.getWrongSlotFine();
+        }
+        for (Ticket ticket : activeTickets.values()) {
+            fines += ticket.getWrongSlotFine();
+        }
+        return fines;
     }
 }
