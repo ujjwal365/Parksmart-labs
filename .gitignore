@@ -28,4 +28,4 @@ target/
 # OS generated & temporary files
 .DS_Store
 Thumbs.db
-0.26.0
+data/

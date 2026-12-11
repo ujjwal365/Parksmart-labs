@@ -3,6 +3,7 @@ package garage;
 import member1.GarageSummary;
 import member1.ParkingGarage;
 import member1.ParkingSlot;
+import member1.SlotType;
 import member1.Ticket;
 import member1.Vehicle;
 import member1.VehicleType;
@@ -12,8 +13,12 @@ import member3.VehicleNotFoundException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.LocalDateTime;
+import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -181,5 +186,104 @@ class ParkingGarageTest {
         assertEquals(910.0, closed.getTotalFee());
         assertEquals(910.0, garage.getTotalRevenue());
         assertFalse(garage.getGrid()[0][7].isOccupied(), "Actual slot F0-S07 should be vacated on exit");
+    }
+
+    @Test
+    @DisplayName("10. VehicleType.fromString and optional Vehicle owner metadata should work safely")
+    void testVehicleTypeParserAndMetadata() {
+        assertEquals(VehicleType.CAR, VehicleType.fromString("  car "));
+        assertEquals(VehicleType.EV, VehicleType.fromString("Ev"));
+        assertThrows(IllegalArgumentException.class, () -> VehicleType.fromString("TRUCK"));
+        assertThrows(IllegalArgumentException.class, () -> VehicleType.fromString("  "));
+
+        Vehicle v = new Vehicle("mh12 xy 9090", VehicleType.CAR, "Ujjwal", "9876543210");
+        assertEquals("MH12XY9090", v.getLicensePlate());
+        assertEquals("Ujjwal", v.getOwnerName());
+        assertEquals("9876543210", v.getContactNumber());
+    }
+
+    @Test
+    @DisplayName("11. Maintenance toggle and slot reservations should block walk-in parking properly")
+    void testMaintenanceAndReservations() throws Exception {
+        garage.setSlotMaintenance("F0-S02", true);
+        assertTrue(garage.getMaintenanceSlotIds().contains("F0-S02"));
+        assertEquals(29, garage.getAvailableSlotsCount());
+
+        garage.reserveSlot("F0-S03");
+        assertTrue(garage.getReservedSlotIds().contains("F0-S03"));
+        assertEquals("[R]", garage.findSlotById("F0-S03").orElseThrow().getDisplaySymbol());
+        assertEquals(28, garage.getAvailableSlotsCount());
+
+        // Walk-in car skips maintenance F0-S02 and reserved F0-S03 -> gets F0-S04
+        Ticket t = garage.parkVehicle(new Vehicle("DL01AA1111", VehicleType.CAR), baseTime);
+        assertEquals("F0-S04", t.getSlot().getId());
+
+        // Cannot reserve or put occupied slot under maintenance
+        assertThrows(IllegalStateException.class, () -> garage.reserveSlot("F0-S04"));
+        assertThrows(IllegalStateException.class, () -> garage.setSlotMaintenance("F0-S04", true));
+
+        garage.cancelReservation("F0-S03");
+        assertFalse(garage.getReservedSlotIds().contains("F0-S03"));
+    }
+
+    @Test
+    @DisplayName("12. VIP plates, floor/type counts, payment tracking, and stream revenue analytics")
+    void testVipAnalyticsAndPayment() throws Exception {
+        garage.addVipPlate("mh 12 vip 1");
+        assertTrue(garage.isVip("MH12VIP1"));
+        assertEquals(1, garage.getVipPlates().size());
+
+        assertEquals(10, garage.getAvailableCountByFloor(0));
+        assertEquals(6, garage.getAvailableCountByType(SlotType.EV_CHARGING));
+
+        Ticket active = garage.parkVehicle(new Vehicle("MH12VIP1", VehicleType.CAR), baseTime);
+        assertEquals(90, active.getDurationUntil(baseTime.plusMinutes(90)).toMinutes());
+        assertEquals(9, garage.getAvailableCountByFloor(0));
+
+        garage.reportWrongSlot("MH12VIP1", "F0-S07");
+        assertEquals(ParkingGarage.WRONG_SLOT_FINE, garage.getTotalFinesCollected());
+
+        Ticket closed = garage.exitVehicle("MH12VIP1", baseTime.plusHours(1));
+        closed.markPaid("upi");
+        assertTrue(closed.isPaid());
+        assertEquals("UPI", closed.getPaymentMethod());
+
+        Map<VehicleType, Double> revenueByType = garage.getRevenueByVehicleType();
+        assertEquals(880.0, revenueByType.get(VehicleType.CAR));
+        assertEquals(0.0, revenueByType.get(VehicleType.BIKE));
+
+        assertTrue(garage.removeVipPlate("MH12VIP1"));
+        assertFalse(garage.isVip("MH12VIP1"));
+    }
+
+    @Test
+    @DisplayName("13. File persistence should save and reload completed ticket history across restarts")
+    void testHistoryFilePersistence(@TempDir Path tempDir) throws Exception {
+        Vehicle ownerCar = new Vehicle("KA01AB4321", VehicleType.CAR, "Aarav", "9988776655");
+        garage.parkVehicle(ownerCar, baseTime);
+        garage.reportWrongSlot("KA01AB4321", "F0-S07");
+        Ticket closed = garage.exitVehicle("KA01AB4321", baseTime.plusHours(2));
+        closed.markPaid("CARD");
+
+        Path historyFile = tempDir.resolve("garage_history.csv");
+        int savedCount = garage.saveHistory(historyFile);
+        assertEquals(1, savedCount);
+        assertTrue(Files.exists(historyFile));
+
+        // Fresh garage instance loads history from disk
+        ParkingGarage restoredGarage = new ParkingGarage(3, 10);
+        int loadedCount = restoredGarage.loadHistory(historyFile);
+
+        assertEquals(1, loadedCount);
+        assertEquals(1, restoredGarage.getHistory().size());
+        assertEquals(910.0, restoredGarage.getTotalRevenue());
+        assertEquals(850.0, restoredGarage.getTotalFinesCollected());
+        assertEquals(1, restoredGarage.getUniqueVisitorCount());
+
+        Ticket restoredTicket = restoredGarage.getHistory().get(0);
+        assertEquals("KA01AB4321", restoredTicket.getVehicle().getLicensePlate());
+        assertEquals("Aarav", restoredTicket.getVehicle().getOwnerName());
+        assertEquals("CARD", restoredTicket.getPaymentMethod());
+        assertTrue(restoredTicket.isPaid());
     }
 }

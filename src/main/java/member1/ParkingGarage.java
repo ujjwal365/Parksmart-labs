@@ -6,8 +6,11 @@ import member3.DuplicateVehicleException;
 import member3.GarageFullException;
 import member3.VehicleNotFoundException;
 
+import java.io.IOException;
+import java.nio.file.Path;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -16,6 +19,8 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
  
 public class ParkingGarage {
 
@@ -194,20 +199,16 @@ public class ParkingGarage {
         return ticket;
     }
 
-    // Slot ID se 2D grid me exact ParkingSlot object dhoondhne ke liye.
+    // Slot ID se 2D grid me exact ParkingSlot object dhoondhne ke liye (Java Stream use karke).
     public Optional<ParkingSlot> findSlotById(String slotId) {
         if (slotId == null || slotId.isBlank()) {
             return Optional.empty();
         }
         String target = slotId.trim();
-        for (int f = 0; f < grid.length; f++) {
-            for (int s = 0; s < grid[f].length; s++) {
-                if (grid[f][s].getId().equalsIgnoreCase(target)) {
-                    return Optional.of(grid[f][s]);
-                }
-            }
-        }
-        return Optional.empty();
+        return Arrays.stream(grid)
+                .flatMap(Arrays::stream)
+                .filter(slot -> slot.getId().equalsIgnoreCase(target))
+                .findFirst();
     }
 
     //Valet lookup — number plate dalkar turant batata hai gaadi kis slot par hai.
@@ -245,18 +246,13 @@ public class ParkingGarage {
     public List<Ticket> getHistory()              { return Collections.unmodifiableList(ticketHistory); }
     public Map<String, Ticket> getActiveTickets() { return Collections.unmodifiableMap(activeTickets); }
 
-    //   Saare available (khaali + maintenance-free) slots ki ordered list dene ke liye.
-    //   ArrayList isliye use kiya kyunki khaali slots ki ginti fix nahi hoti, dynamically grow hoti hai!
+    //   Saare available (khaali + maintenance-free + unreserved) slots ki ordered list dene ke liye.
+    //   Java Stream 2D array ko flatten karke free slots ko ArrayList me collect karta hai.
     public ArrayList<ParkingSlot> getAvailableSlots() {
-        ArrayList<ParkingSlot> freeSlots = new ArrayList<>();
-        for (int f = 0; f < grid.length; f++) {
-            for (int s = 0; s < grid[f].length; s++) {
-                if (grid[f][s].isAvailable()) {
-                    freeSlots.add(grid[f][s]);
-                }
-            }
-        }
-        return freeSlots;
+        return Arrays.stream(grid)
+                .flatMap(Arrays::stream)
+                .filter(ParkingSlot::isAvailable)
+                .collect(Collectors.toCollection(ArrayList::new));
     }
     //Abhi garage ke andar jitni gaadiyaan khadi hain unki unique license plates deta hai.
     //Set isliye use kiya kyunki har active gaadi ki plate unique hoti hai (no duplicates).
@@ -276,15 +272,11 @@ public class ParkingGarage {
 
     //Jo slots abhi maintenance mode me band hain unke IDs (e.g. "F0-S03") ek Set me return karta hai.
     public Set<String> getMaintenanceSlotIds() {
-        Set<String> maintenanceIds = new HashSet<>();
-        for (int f = 0; f < grid.length; f++) {
-            for (int s = 0; s < grid[f].length; s++) {
-                if (grid[f][s].isUnderMaintenance()) {
-                    maintenanceIds.add(grid[f][s].getId());
-                }
-            }
-        }
-        return maintenanceIds;
+        return Arrays.stream(grid)
+                .flatMap(Arrays::stream)
+                .filter(ParkingSlot::isUnderMaintenance)
+                .map(ParkingSlot::getId)
+                .collect(Collectors.toSet());
     }
     public HashMap<VehicleType, Integer> getActiveVehicleCountByType() {
         HashMap<VehicleType, Integer> counts = new HashMap<>();
@@ -305,25 +297,17 @@ public class ParkingGarage {
         if (floor < 0 || floor >= grid.length) {
             throw new IllegalArgumentException("Invalid floor: " + floor);
         }
-        int count = 0;
-        for (ParkingSlot slot : grid[floor]) {
-            if (slot.isOccupied()) {
-                count++;
-            }
-        }
-        return count;
+        return (int) Arrays.stream(grid[floor])
+                .filter(ParkingSlot::isOccupied)
+                .count();
     }
 
     //Kisi ek vehicle type (e.g. sirf EV ya sirf BIKE) ki active count nikalne ke liye.
     public int getActiveCountByType(VehicleType type) {
         Objects.requireNonNull(type, "VehicleType cannot be null.");
-        int count = 0;
-        for (Ticket ticket : activeTickets.values()) {
-            if (ticket.getVehicle().getType() == type) {
-                count++;
-            }
-        }
-        return count;
+        return (int) activeTickets.values().stream()
+                .filter(ticket -> ticket.getVehicle().getType() == type)
+                .count();
     }
 
     //Garage kitna % bhara hua hai yeh calculate karta hai (0.0% se 100.0%).
@@ -340,12 +324,9 @@ public class ParkingGarage {
         if (ticketId == null || ticketId.isBlank()) {
             return Optional.empty();
         }
-        for (Ticket ticket : activeTickets.values()) {
-            if (ticket.getTicketId().equals(ticketId)) {
-                return Optional.of(ticket);
-            }
-        }
-        return Optional.empty();
+        return activeTickets.values().stream()
+                .filter(ticket -> ticket.getTicketId().equals(ticketId))
+                .findFirst();
     }
 
     //Dashboard aur analytics ke liye saare key metrics ek hi GarageSummary record me dene ke liye.
@@ -390,15 +371,11 @@ public class ParkingGarage {
 
     // Abhi jitne slots reserved hain unke IDs (e.g. "F0-S02") ek Set me return karta hai.
     public Set<String> getReservedSlotIds() {
-        Set<String> reservedIds = new HashSet<>();
-        for (int f = 0; f < grid.length; f++) {
-            for (int s = 0; s < grid[f].length; s++) {
-                if (grid[f][s].isReserved()) {
-                    reservedIds.add(grid[f][s].getId());
-                }
-            }
-        }
-        return reservedIds;
+        return Arrays.stream(grid)
+                .flatMap(Arrays::stream)
+                .filter(ParkingSlot::isReserved)
+                .map(ParkingSlot::getId)
+                .collect(Collectors.toSet());
     }
 
     // Floor-wise check karne ke liye ki kisi ek floor par kitne slots abhi khaali aur available hain.
@@ -406,27 +383,18 @@ public class ParkingGarage {
         if (floor < 0 || floor >= grid.length) {
             throw new IllegalArgumentException("Invalid floor: " + floor);
         }
-        int count = 0;
-        for (ParkingSlot slot : grid[floor]) {
-            if (slot.isAvailable()) {
-                count++;
-            }
-        }
-        return count;
+        return (int) Arrays.stream(grid[floor])
+                .filter(ParkingSlot::isAvailable)
+                .count();
     }
 
     // SlotType-wise (e.g. kitne EV_CHARGING ya SMALL slots khaali hain) available count nikalne ke liye.
     public int getAvailableCountByType(SlotType type) {
         Objects.requireNonNull(type, "SlotType cannot be null.");
-        int count = 0;
-        for (int f = 0; f < grid.length; f++) {
-            for (int s = 0; s < grid[f].length; s++) {
-                if (grid[f][s].getSlotType() == type && grid[f][s].isAvailable()) {
-                    count++;
-                }
-            }
-        }
-        return count;
+        return (int) Arrays.stream(grid)
+                .flatMap(Arrays::stream)
+                .filter(slot -> slot.getSlotType() == type && slot.isAvailable())
+                .count();
     }
 
     // VIP / Monthly Pass list me nayi gaadi ki plate add karne ke liye.
@@ -455,13 +423,60 @@ public class ParkingGarage {
 
     // Ab tak wrong-slot parking se kul kitna fine collect hua hai (completed + active tickets) nikalne ke liye.
     public double getTotalFinesCollected() {
-        double fines = 0.0;
-        for (Ticket ticket : ticketHistory) {
-            fines += ticket.getWrongSlotFine();
+        return Stream.concat(ticketHistory.stream(), activeTickets.values().stream())
+                .mapToDouble(Ticket::getWrongSlotFine)
+                .sum();
+    }
+
+    // Completed sessions se har VehicleType ki kul kamai (Stream groupingBy) nikalne ke liye.
+    public Map<VehicleType, Double> getRevenueByVehicleType() {
+        Map<VehicleType, Double> byType = ticketHistory.stream()
+                .collect(Collectors.groupingBy(
+                        ticket -> ticket.getVehicle().getType(),
+                        Collectors.summingDouble(Ticket::getTotalFee)
+                ));
+        for (VehicleType type : VehicleType.values()) {
+            byType.putIfAbsent(type, 0.0);
         }
-        for (Ticket ticket : activeTickets.values()) {
-            fines += ticket.getWrongSlotFine();
+        return byType;
+    }
+
+    // Completed ticket history ko CSV file me save karne ke liye (persistence across restarts).
+    public synchronized int saveHistory(Path filePath) throws IOException {
+        return GarageStorage.saveHistory(filePath, ticketHistory);
+    }
+
+    // Saved CSV file se purane completed tickets, revenue aur unique visitors wapas load karne ke liye.
+    public synchronized int loadHistory(Path filePath) throws IOException {
+        List<Ticket> loaded = GarageStorage.loadHistory(filePath, this);
+        Set<String> existingIds = ticketHistory.stream()
+                .map(Ticket::getTicketId)
+                .collect(Collectors.toSet());
+
+        int added = 0;
+        for (Ticket ticket : loaded) {
+            if (!existingIds.contains(ticket.getTicketId())) {
+                ticketHistory.add(ticket);
+                existingIds.add(ticket.getTicketId());
+                uniqueVisitors.add(ticket.getVehicle().getLicensePlate());
+                totalRevenue += ticket.getTotalFee();
+                updateTicketCounterFromId(ticket.getTicketId());
+                added++;
+            }
         }
-        return fines;
+        return added;
+    }
+
+    private void updateTicketCounterFromId(String ticketId) {
+        if (ticketId != null && ticketId.startsWith("TKT-")) {
+            try {
+                int parsed = Integer.parseInt(ticketId.substring(4));
+                if (parsed > ticketCounter) {
+                    ticketCounter = parsed;
+                }
+            } catch (NumberFormatException ignored) {
+                // Non-numeric custom ticket IDs safely ignore karein
+            }
+        }
     }
 }

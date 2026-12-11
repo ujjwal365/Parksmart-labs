@@ -14,6 +14,8 @@ import member3.VehicleNotFoundException;
 import member3.InvalidInputException;
 import member3.InputValidator;
 
+import java.io.IOException;
+import java.nio.file.Path;
 import java.time.LocalDateTime;
 import java.util.Scanner;
 
@@ -38,6 +40,8 @@ import java.util.Scanner;
  * ============================================================================
  */
 public class Main {
+
+    private static final Path HISTORY_FILE = Path.of("data", "garage_history.csv");
 
     private final ParkingGarage garage;
     private final Scanner scanner;
@@ -66,7 +70,27 @@ public class Main {
         }
 
         app.ensureWebServerStarted();
+        app.loadPersistedHistory();
         app.runMenuLoop();
+    }
+
+    private void loadPersistedHistory() {
+        try {
+            int loaded = garage.loadHistory(HISTORY_FILE);
+            if (loaded > 0) {
+                System.out.printf("[STORAGE] Loaded %d previous session(s) from %s%n", loaded, HISTORY_FILE);
+            }
+        } catch (IOException e) {
+            System.err.println("[STORAGE WARNING] Could not load history: " + e.getMessage());
+        }
+    }
+
+    private void savePersistedHistory() {
+        try {
+            garage.saveHistory(HISTORY_FILE);
+        } catch (IOException e) {
+            System.err.println("[STORAGE WARNING] Could not save history: " + e.getMessage());
+        }
     }
 
     private void ensureWebServerStarted() {
@@ -130,7 +154,9 @@ public class Main {
                         webServer.openInBrowser();
                     }
                     case 8 -> {
-                        System.out.println("\n👋 Thank you for using Smart Parking Garage! Safe travels!");
+                        savePersistedHistory();
+                        System.out.println("\n💾 Saved garage history to " + HISTORY_FILE);
+                        System.out.println("👋 Thank you for using Smart Parking Garage! Safe travels!");
                         webServer.stop();
                         running = false;
                     }
@@ -203,6 +229,7 @@ public class Main {
             String plate = InputValidator.validateAndNormalizePlate(rawPlate);
 
             Ticket ticket = garage.exitVehicle(plate);
+            savePersistedHistory();
             System.out.println("\n[SUCCESS] Checkout completed!");
             GaragePrinter.printReceipt(ticket);
 
