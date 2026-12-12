@@ -53,15 +53,18 @@ public class Ticket {
         if (!this.active) {
             throw new IllegalStateException("Ticket " + ticketId + " is already closed.");
         }
-        this.exitTime     = Objects.requireNonNull(exitTime, "Exit time cannot be null.");
+        Objects.requireNonNull(exitTime, "Exit time cannot be null.");
+        if (exitTime.isBefore(entryTime)) {
+            throw new IllegalArgumentException("Exit time cannot be before entry time.");
+        }
+        this.exitTime     = exitTime;
         this.feeBreakdown = Objects.requireNonNull(feeBreakdown, "Fee breakdown cannot be null.");
         this.active       = false;
     }
 
-    
+    // Gaadi kitni der parked rahi (closed ticket par exitTime tak, warna abhi tak) nikalne ke liye.
     public Duration getDuration() {
-        LocalDateTime end = (exitTime != null) ? exitTime : LocalDateTime.now();
-        return Duration.between(entryTime, end);
+        return getDurationUntil(LocalDateTime.now());
     }
 
     // Checkout se pehle kisi specific time tak gaadi kitni der se parked hai yeh live check karne ke liye.

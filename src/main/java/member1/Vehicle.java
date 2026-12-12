@@ -15,16 +15,21 @@ public class Vehicle {
 
     // Optional owner name aur contact number ke saath gaadi register karne ke liye (receipts ya alerts ke kaam aata hai).
     public Vehicle(String licensePlate, VehicleType type, String ownerName, String contactNumber) {
-        if (licensePlate == null || licensePlate.trim().isEmpty()) {
-            throw new IllegalArgumentException("License plate cannot be empty!");
-        }
         if (type == null) {
             throw new IllegalArgumentException("Vehicle type cannot be null!");
         }
-        this.licensePlate = licensePlate.replaceAll("\\s+", "").toUpperCase();
+        this.licensePlate = normalizePlate(licensePlate);
         this.type = type;
         this.ownerName = (ownerName == null || ownerName.isBlank()) ? null : ownerName.trim();
         this.contactNumber = (contactNumber == null || contactNumber.isBlank()) ? null : contactNumber.trim();
+    }
+
+    // Shared plate normalization helper taaki Vehicle aur ParkingGarage me ek hi rule rahe (spaces hatake UPPERCASE).
+    public static String normalizePlate(String licensePlate) {
+        if (licensePlate == null || licensePlate.trim().isEmpty()) {
+            throw new IllegalArgumentException("License plate cannot be empty!");
+        }
+        return licensePlate.replaceAll("\\s+", "").toUpperCase();
     }
     public String getLicensePlate() {
         return licensePlate;

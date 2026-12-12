@@ -224,6 +224,22 @@ class ParkingGarageTest {
 
         garage.cancelReservation("F0-S03");
         assertFalse(garage.getReservedSlotIds().contains("F0-S03"));
+
+        // Reserve F0-S05 (REGULAR) and park directly via parkInReservedSlot
+        garage.reserveSlot("F0-S05");
+        assertThrows(IllegalArgumentException.class,
+                () -> garage.parkInReservedSlot(new Vehicle("KA01SUV111", VehicleType.SUV), "F0-S05", baseTime));
+        Ticket reservedTicket = garage.parkInReservedSlot(
+                new Vehicle("MH12RES123", VehicleType.CAR), "F0-S05", baseTime);
+        assertEquals("F0-S05", reservedTicket.getSlot().getId());
+        assertFalse(garage.findSlotById("F0-S05").orElseThrow().isReserved());
+        assertThrows(IllegalStateException.class,
+                () -> garage.parkInReservedSlot(new Vehicle("MH12RES999", VehicleType.CAR), "F0-S06", baseTime));
+
+        // Direct ParkingSlot invariant & null-safe VehicleType.isFallback
+        assertThrows(IllegalStateException.class,
+                () -> garage.findSlotById("F0-S05").orElseThrow().setUnderMaintenance(true));
+        assertFalse(VehicleType.CAR.isFallback(null));
     }
 
     @Test

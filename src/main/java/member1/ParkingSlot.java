@@ -51,8 +51,14 @@ public class ParkingSlot {
         return underMaintenance;
     }
 
-    // Admin kisi kharab bay ko maintenance mode ON/OFF kar sake bina grid todhe.
+    // Admin kisi kharab bay ko maintenance mode ON/OFF kar sake (occupied slot maintenance me nahi ja sakta).
     public void setUnderMaintenance(boolean underMaintenance) {
+        if (underMaintenance && isOccupied()) {
+            throw new IllegalStateException("Cannot put occupied slot " + getId() + " under maintenance.");
+        }
+        if (underMaintenance) {
+            this.reserved = false;
+        }
         this.underMaintenance = underMaintenance;
     }
 

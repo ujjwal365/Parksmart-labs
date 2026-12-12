@@ -163,7 +163,18 @@ public final class GarageStorage {
 
     private static ParkingSlot resolveSlot(ParkingGarage garage, String slotId) {
         return garage.findSlotById(slotId)
-                .orElseGet(() -> new ParkingSlot(0, 0, SlotType.REGULAR));
+                .orElseGet(() -> parseFallbackSlot(slotId));
+    }
+
+    // Agar loaded history ka slot ID current grid size se bahar ho toh ID se floor/slot parse karne ke liye.
+    private static ParkingSlot parseFallbackSlot(String slotId) {
+        if (slotId != null && slotId.matches("F\\d+-S\\d+")) {
+            String[] parts = slotId.substring(1).split("-S");
+            int floor = Integer.parseInt(parts[0]);
+            int slot = Integer.parseInt(parts[1]);
+            return new ParkingSlot(floor, slot, ParkingGarage.determineSlotType(slot));
+        }
+        return new ParkingSlot(0, 0, SlotType.REGULAR);
     }
 
     private static String sanitize(String value) {
