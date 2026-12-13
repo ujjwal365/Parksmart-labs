@@ -51,6 +51,8 @@ public class ParkingGarage {
     private double totalRevenue = 0.0;
     private int peakOccupancy = 0;
 
+    // ==================== 1. CONSTRUCTORS & GRID SETUP ====================
+
     // WHY DEFAULT CONSTRUCTOR: Bina size bataye standard 3 floors x 10 slots = 30 bays ka garage banane ke liye.
     public ParkingGarage() {
         this(DEFAULT_FLOORS, DEFAULT_SLOTS_PER_FLOOR);
@@ -90,6 +92,8 @@ public class ParkingGarage {
             return SlotType.EV_CHARGING;
         }
     }
+    // ==================== 2. INTERNAL HELPERS (NO DUPLICATE CODE) ====================
+
     // Shared plate normalization helper (Vehicle.normalizePlate reuse karta hai taaki duplicate code na rahe).
     private String normalizePlate(String licensePlate) {
         return Vehicle.normalizePlate(licensePlate);
@@ -106,6 +110,25 @@ public class ParkingGarage {
                 .orElseThrow(() -> new IllegalArgumentException("Slot not found: " + slotId));
     }
 
+    // Active gaadi ka ticket nikalta hai ya VehicleNotFoundException throw karta hai (exit/find/wrong-slot me reused).
+    private Ticket requireActiveTicket(String licensePlate) throws VehicleNotFoundException {
+        String plate = normalizePlate(licensePlate);
+        Ticket ticket = activeTickets.get(plate);
+        if (ticket == null) {
+            throw new VehicleNotFoundException("Vehicle '" + plate + "' not found in garage!");
+        }
+        return ticket;
+    }
+
+    // Check karta hai ki gaadi pehle se andar toh nahi hai (duplicate entry rokne ke liye).
+    private void ensureNotParked(String plate) throws DuplicateVehicleException {
+        if (activeTickets.containsKey(plate)) {
+            Ticket existing = activeTickets.get(plate);
+            throw new DuplicateVehicleException(
+                    plate + " is already parked in slot " + existing.getSlot().getId() + "!");
+        }
+    }
+
     // Floor index valid range [0, floors-1] me hai ya nahi check karne ka shared helper.
     private void validateFloor(int floor) {
         if (floor < 0 || floor >= grid.length) {
@@ -113,15 +136,11 @@ public class ParkingGarage {
         }
     }
 
-    // Duplicate plate check + slot park + ticket issue karne ka shared helper (parkVehicle aur parkInReservedSlot ke liye).
+    // Slot park + ticket issue + counters update karne ka shared helper (parkVehicle aur parkInReservedSlot ke liye).
     private Ticket issueTicketForSlot(Vehicle vehicle, ParkingSlot targetSlot, LocalDateTime entryTime)
             throws DuplicateVehicleException {
         String plate = vehicle.getLicensePlate();
-        if (activeTickets.containsKey(plate)) {
-            Ticket existing = activeTickets.get(plate);
-            throw new DuplicateVehicleException(
-                    plate + " is already parked in slot " + existing.getSlot().getId() + "!");
-        }
+        ensureNotParked(plate);
 
         targetSlot.park(vehicle);
 
@@ -138,6 +157,8 @@ public class ParkingGarage {
         return ticket;
     }
 
+    // ==================== 3. CORE PARKING OPERATIONS ====================
+
     //Real parking ke waqt automatic current time (LocalDateTime.now()) use karne ke liye.
     public Ticket parkVehicle(Vehicle vehicle) throws DuplicateVehicleException, GarageFullException {
         return parkVehicle(vehicle, LocalDateTime.now());
@@ -150,13 +171,7 @@ public class ParkingGarage {
 
         Objects.requireNonNull(vehicle, "Vehicle cannot be null.");
         Objects.requireNonNull(entryTime, "Entry time cannot be null.");
-        String plate = vehicle.getLicensePlate();
-
-        if (activeTickets.containsKey(plate)) {
-            Ticket existing = activeTickets.get(plate);
-            throw new DuplicateVehicleException(
-                    plate + " is already parked in slot " + existing.getSlot().getId() + "!");
-        }
+        ensureNotParked(vehicle.getLicensePlate());
 
         // Member 2 ke SlotAllocator se exit gate ke sabse kareeb compatible free slot dhoondhna
         ParkingSlot bestSlot = slotAllocator.allocateSlot(grid, vehicle);
@@ -173,6 +188,7 @@ public class ParkingGarage {
             throws DuplicateVehicleException {
         Objects.requireNonNull(vehicle, "Vehicle cannot be null.");
         Objects.requireNonNull(entryTime, "Entry time cannot be null.");
+        ensureNotParked(vehicle.getLicensePlate());
 
         ParkingSlot slot = requireSlot(slotId);
         if (!slot.isReserved()) {
@@ -191,17 +207,13 @@ public class ParkingGarage {
     public Ticket exitVehicle(String licensePlate) throws VehicleNotFoundException {
         return exitVehicle(licensePlate, LocalDateTime.now());
     }
+
     // HashMap se hatana aur ArrayList history me save karna.
     public synchronized Ticket exitVehicle(String licensePlate, LocalDateTime exitTime)
             throws VehicleNotFoundException {
 
-        String plate = normalizePlate(licensePlate);
-
-        // Step 1: HashMap se  speed me active ticket nikalna
-        Ticket ticket = activeTickets.get(plate);
-        if (ticket == null) {
-            throw new VehicleNotFoundException("Vehicle '" + plate + "' not found in garage!");
-        }
+        // Step 1: HashMap se active ticket nikalna
+        Ticket ticket = requireActiveTicket(licensePlate);
 
         // Step 2: Member 2 ke FeeCalculator se parking + EV charging bill nikalna
         FeeBreakdown fee = feeCalculator.calculateFee(ticket, exitTime);
@@ -211,20 +223,16 @@ public class ParkingGarage {
 
         // Step 4: Ticket band karna, HashMap se hatana, ArrayList history me daalna, aur revenue (fee + fine) jodna
         ticket.completeTicket(exitTime, fee);
-        activeTickets.remove(plate);
+        activeTickets.remove(ticket.getVehicle().getLicensePlate());
         ticketHistory.add(ticket);
         totalRevenue += ticket.getTotalFee();
 
         return ticket;
     }
+
     public synchronized Ticket reportWrongSlot(String licensePlate, String actualSlotId)
             throws VehicleNotFoundException {
-        String plate = normalizePlate(licensePlate);
-        Ticket ticket = activeTickets.get(plate);
-        if (ticket == null) {
-            throw new VehicleNotFoundException("Vehicle '" + plate + "' not found in garage!");
-        }
-
+        Ticket ticket = requireActiveTicket(licensePlate);
         ParkingSlot actualSlot = requireSlot(actualSlotId);
 
         ParkingSlot currentSlot = ticket.getSlot();
@@ -245,6 +253,8 @@ public class ParkingGarage {
         return ticket;
     }
 
+    // ==================== 4. LOOKUPS, RESET & GETTERS ====================
+
     // Slot ID se 2D grid me exact ParkingSlot object dhoondhne ke liye (Java Stream use karke).
     public synchronized Optional<ParkingSlot> findSlotById(String slotId) {
         if (slotId == null || slotId.isBlank()) {
@@ -258,12 +268,7 @@ public class ParkingGarage {
 
     // Valet lookup — number plate dalkar turant batata hai gaadi kis slot par hai.
     public synchronized ParkingSlot findVehicle(String licensePlate) throws VehicleNotFoundException {
-        String plate = normalizePlate(licensePlate);
-        Ticket ticket = activeTickets.get(plate);
-        if (ticket == null) {
-            throw new VehicleNotFoundException("Vehicle '" + plate + "' is not in the garage!");
-        }
-        return ticket.getSlot();
+        return requireActiveTicket(licensePlate).getSlot();
     }
 
     public synchronized void reset() {
@@ -329,8 +334,10 @@ public class ParkingGarage {
         for (VehicleType type : VehicleType.values()) {
             counts.put(type, 0);
         }
-        activeTickets.values().forEach(ticket ->
-                counts.merge(ticket.getVehicle().getType(), 1, Integer::sum));
+        for (Ticket ticket : activeTickets.values()) {
+            VehicleType type = ticket.getVehicle().getType();
+            counts.put(type, counts.get(type) + 1);
+        }
         return counts;
     }
 
@@ -381,6 +388,8 @@ public class ParkingGarage {
                 peakOccupancy
         );
     }
+
+    // ==================== 5. MAINTENANCE, RESERVATIONS & VIP ====================
 
     // Slot ID (e.g. "F0-S03") ke zariye kisi bay ko maintenance mode ON/OFF karne ke liye.
     public synchronized void setSlotMaintenance(String slotId, boolean underMaintenance) {
@@ -440,6 +449,8 @@ public class ParkingGarage {
     public synchronized Set<String> getVipPlates() {
         return Set.copyOf(vipPlates);
     }
+
+    // ==================== 6. ANALYTICS & CSV FILE PERSISTENCE ====================
 
     // Ab tak wrong-slot parking se kul kitna fine collect hua hai (completed + active tickets) nikalne ke liye.
     public synchronized double getTotalFinesCollected() {
