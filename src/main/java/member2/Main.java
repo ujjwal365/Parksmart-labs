@@ -21,22 +21,22 @@ import java.util.Scanner;
 
 /**
  * ============================================================================
- * MEMBER 2 (Face) - Main Console Application & Interactive Menu Loop
+ * MEMBER 2 (Brain & Entry Point) - Main Console Application & Menu Loop
  * ============================================================================
- * Yeh program ka main entry point hai jo console par interactive menu chalata hai.
- *
- * IMPORTANT DESIGN RULE:
- * Is class me koi bhi business logic nahi hai!
- * Main class sirf user se input leti hai aur ParkingGarage ko call karti hai.
+ * Main entry point for the Smart Parking Garage application.
+ * Keeps business logic in ParkingGarage (member1) and SlotAllocator/FeeCalculator
+ * (member2), while delegating validation and formatting to member3 helpers.
  *
  * MENU OPTIONS:
- * 1. Gaadi park karein (Plate aur vehicle type input leta hai)
- * 2. Gaadi exit karein (Checkout karta hai aur receipt print karta hai)
- * 3. Gaadi dhoondhein (Number plate se floor aur slot batata hai)
- * 4. Garage map dekhein (2D floor map print karta hai)
- * 5. Revenue aur history dekhein (Kul kamai aur purane tickets)
- * 6. Automated demo chalayein (10 gaadiyon ka full demo + EV fallback + receipts)
- * 7. Bahar niklein
+ * 1. Park Vehicle (plate, type, optional owner, VIP check)
+ * 2. Exit Vehicle & Generate Bill (checkout, payment method, CSV save)
+ * 3. Find Vehicle Slot (lookup by license plate or Ticket ID)
+ * 4. Show Garage Map (2D Floor Layout)
+ * 5. Show Revenue, Summary & History
+ * 6. Garage Operations (Wrong-slot fine, maintenance, reservations, VIP list)
+ * 7. Run Scripted Demo (10 Vehicles)
+ * 8. Open Web Dashboard
+ * 9. Save & Quit Application
  * ============================================================================
  */
 public class Main {
@@ -130,30 +130,31 @@ public class Main {
         System.out.println("                 [Java 17 Academic Project]");
         System.out.println("=".repeat(75));
         if (webServer.getPort() > 0) {
-            System.out.printf("  🌐 Live Web Dashboard: %s (Open via Option 7)%n", webServer.getUrl());
+            System.out.printf("  🌐 Live Web Dashboard: %s (Open via Option 8)%n", webServer.getUrl());
             System.out.println("=".repeat(75));
         }
 
         boolean running = true;
         while (running) {
             printMainMenu();
-            System.out.print("👉 Enter your choice (1-8): ");
+            System.out.print("👉 Enter your choice (1-9): ");
             String input = scanner.nextLine();
 
             try {
-                int choice = InputValidator.parseMenuChoice(input, 1, 8);
+                int choice = InputValidator.parseMenuChoice(input, 1, 9);
                 switch (choice) {
                     case 1 -> handleParkVehicle();
                     case 2 -> handleExitVehicle();
                     case 3 -> handleFindVehicle();
                     case 4 -> handleShowGarage();
                     case 5 -> handleShowRevenue();
-                    case 6 -> runScriptedDemo();
-                    case 7 -> {
+                    case 6 -> handleGarageOperations();
+                    case 7 -> runScriptedDemo();
+                    case 8 -> {
                         System.out.println("\n🌐 Opening Live Web Dashboard in browser: " + webServer.getUrl());
                         webServer.openInBrowser();
                     }
-                    case 8 -> {
+                    case 9 -> {
                         savePersistedHistory();
                         System.out.println("\n💾 Saved garage history to " + HISTORY_FILE);
                         System.out.println("👋 Thank you for using Smart Parking Garage! Safe travels!");
@@ -181,12 +182,13 @@ public class Main {
         System.out.println("├───────────────────────────────────────────────────────────────────────┤");
         System.out.println("│  1. 🚗 Park Vehicle                                                   │");
         System.out.println("│  2. 📤 Exit Vehicle & Generate Bill                                   │");
-        System.out.println("│  3. 🔍 Find Vehicle Slot                                              │");
+        System.out.println("│  3. 🔍 Find Vehicle (Plate or Ticket ID)                              │");
         System.out.println("│  4. 🗺️  Show Garage Map (2D Floor Layout)                             │");
-        System.out.println("│  5. 💰 Show Revenue & History                                         │");
-        System.out.println("│  6. 🎬 Run Scripted Demo (10 Vehicles)                                │");
-        System.out.println("│  7. 🌐 Open Web Dashboard                                             │");
-        System.out.println("│  8. ❌ Quit Application                                               │");
+        System.out.println("│  5. 💰 Show Revenue, Summary & History                                │");
+        System.out.println("│  6. 🛠️  Garage Operations (Fine / Maintenance / Reserve / VIP)        │");
+        System.out.println("│  7. 🎬 Run Scripted Demo (10 Vehicles)                                │");
+        System.out.println("│  8. 🌐 Open Web Dashboard                                             │");
+        System.out.println("│  9. ❌ Save & Quit Application                                        │");
         System.out.println("└───────────────────────────────────────────────────────────────────────┘");
     }
 
@@ -194,8 +196,7 @@ public class Main {
         System.out.println("\n--- PARK INCOMING VEHICLE ---");
         try {
             System.out.print("Enter Indian License Plate (e.g. MH12AB1234, DL01A5678): ");
-            String rawPlate = scanner.nextLine();
-            String plate = InputValidator.validateAndNormalizePlate(rawPlate);
+            String plate = InputValidator.validateAndNormalizePlate(scanner.nextLine());
 
             System.out.println("Select Vehicle Type:");
             System.out.println("  1. BIKE (Two-Wheeler - ₹10/hr)");
@@ -206,10 +207,16 @@ public class Main {
             int typeChoice = InputValidator.parseMenuChoice(scanner.nextLine(), 1, 4);
             VehicleType vType = InputValidator.parseVehicleType(typeChoice);
 
-            Vehicle vehicle = new Vehicle(plate, vType);
+            System.out.print("Owner Name (optional, press ENTER to skip): ");
+            String ownerName = scanner.nextLine();
+
+            Vehicle vehicle = new Vehicle(plate, vType, ownerName, null);
             Ticket ticket = garage.parkVehicle(vehicle);
 
             System.out.println("\n[SUCCESS] Vehicle parked successfully!");
+            if (garage.isVip(plate)) {
+                System.out.println("  VIP Status  : REGISTERED VIP PASS HOLDER");
+            }
             System.out.printf("  Ticket ID   : %s%n", ticket.getTicketId());
             System.out.printf("  Vehicle     : %s%n", vehicle);
             System.out.printf("  Assigned Bay: %s (%s)%n",
@@ -225,10 +232,15 @@ public class Main {
         System.out.println("\n--- EXIT VEHICLE & SETTLE FEE ---");
         try {
             System.out.print("Enter license plate of exiting vehicle: ");
-            String rawPlate = scanner.nextLine();
-            String plate = InputValidator.validateAndNormalizePlate(rawPlate);
+            String plate = InputValidator.validateAndNormalizePlate(scanner.nextLine());
 
             Ticket ticket = garage.exitVehicle(plate);
+
+            System.out.println("Select Payment Method (1. CASH, 2. UPI, 3. CARD) [Default: 1]: ");
+            String payInput = scanner.nextLine().trim();
+            int payChoice = payInput.isEmpty() ? 1 : InputValidator.parseMenuChoice(payInput, 1, 3);
+            ticket.markPaid(InputValidator.parsePaymentMethod(payChoice));
+
             savePersistedHistory();
             System.out.println("\n[SUCCESS] Checkout completed!");
             GaragePrinter.printReceipt(ticket);
@@ -241,19 +253,82 @@ public class Main {
     private void handleFindVehicle() {
         System.out.println("\n--- FIND VEHICLE LOCATION ---");
         try {
-            System.out.print("Enter license plate to locate: ");
-            String rawPlate = scanner.nextLine();
-            String plate = InputValidator.validateAndNormalizePlate(rawPlate);
+            System.out.print("Enter license plate OR Ticket ID (e.g. TKT-1001): ");
+            String rawQuery = scanner.nextLine().trim().toUpperCase();
 
-            ParkingSlot slot = garage.findVehicle(plate);
-            System.out.println("\n[FOUND] Vehicle located at:");
-            System.out.printf("  Slot ID       : %s%n", slot.getId());
-            System.out.printf("  Floor Level   : Floor %d%n", slot.getFloor());
-            System.out.printf("  Bay Index     : Slot %d%n", slot.getSlotNumber());
-            System.out.printf("  Slot Category : %s%n", slot.getSlotType().getDisplayName());
+            if (rawQuery.startsWith("TKT-")) {
+                Ticket ticket = garage.findTicketById(rawQuery)
+                        .orElseThrow(() -> new VehicleNotFoundException("Active ticket '" + rawQuery + "' not found!"));
+                printSlotDetails(ticket.getSlot(), ticket.getVehicle().getLicensePlate());
+            } else {
+                String plate = InputValidator.validateAndNormalizePlate(rawQuery);
+                ParkingSlot slot = garage.findVehicle(plate);
+                printSlotDetails(slot, plate);
+            }
 
         } catch (InvalidInputException | VehicleNotFoundException e) {
             System.out.println("\n[SEARCH FAILED] " + e.getMessage());
+        }
+    }
+
+    private void printSlotDetails(ParkingSlot slot, String plate) {
+        System.out.println("\n[FOUND] Vehicle " + plate + " located at:");
+        System.out.printf("  Slot ID       : %s%n", slot.getId());
+        System.out.printf("  Floor Level   : Floor %d%n", slot.getFloor());
+        System.out.printf("  Bay Index     : Slot %d%n", slot.getSlotNumber());
+        System.out.printf("  Slot Category : %s%n", slot.getSlotType().getDisplayName());
+    }
+
+    private void handleGarageOperations() {
+        System.out.println("\n--- GARAGE OPERATIONS ---");
+        System.out.println("  1. Report Wrong-Slot Parking (₹850 Fine)");
+        System.out.println("  2. Toggle Slot Maintenance");
+        System.out.println("  3. Reserve / Cancel Slot Reservation");
+        System.out.println("  4. Register VIP License Plate");
+        System.out.print("Enter operation (1-4): ");
+
+        try {
+            int op = InputValidator.parseMenuChoice(scanner.nextLine(), 1, 4);
+            switch (op) {
+                case 1 -> {
+                    System.out.print("Enter vehicle license plate: ");
+                    String plate = InputValidator.validateAndNormalizePlate(scanner.nextLine());
+                    System.out.print("Enter actual occupied slot ID (e.g. F0-S07): ");
+                    String slotId = InputValidator.validateSlotId(scanner.nextLine());
+                    Ticket updated = garage.reportWrongSlot(plate, slotId);
+                    System.out.printf("[RECORDED] %s moved to %s. Fine applied: ₹%.2f%n",
+                            updated.getVehicle().getLicensePlate(), updated.getSlot().getId(), updated.getWrongSlotFine());
+                }
+                case 2 -> {
+                    System.out.print("Enter slot ID (e.g. F0-S02): ");
+                    String slotId = InputValidator.validateSlotId(scanner.nextLine());
+                    System.out.print("Enable maintenance? (1 = ON, 2 = OFF): ");
+                    int mode = InputValidator.parseMenuChoice(scanner.nextLine(), 1, 2);
+                    garage.setSlotMaintenance(slotId, mode == 1);
+                    System.out.printf("[UPDATED] Slot %s maintenance is now %s.%n", slotId, mode == 1 ? "ON" : "OFF");
+                }
+                case 3 -> {
+                    System.out.print("Enter slot ID (e.g. F0-S03): ");
+                    String slotId = InputValidator.validateSlotId(scanner.nextLine());
+                    System.out.print("Action (1 = Reserve, 2 = Cancel Reservation): ");
+                    int action = InputValidator.parseMenuChoice(scanner.nextLine(), 1, 2);
+                    if (action == 1) {
+                        garage.reserveSlot(slotId);
+                        System.out.println("[RESERVED] Slot " + slotId + " is now reserved.");
+                    } else {
+                        garage.cancelReservation(slotId);
+                        System.out.println("[CANCELLED] Reservation removed for slot " + slotId + ".");
+                    }
+                }
+                case 4 -> {
+                    System.out.print("Enter VIP license plate: ");
+                    String plate = InputValidator.validateAndNormalizePlate(scanner.nextLine());
+                    garage.addVipPlate(plate);
+                    System.out.println("[VIP ADDED] " + plate + " registered. Total VIPs: " + garage.getVipPlates().size());
+                }
+            }
+        } catch (InvalidInputException | VehicleNotFoundException | IllegalArgumentException | IllegalStateException e) {
+            System.out.println("\n[OPERATION FAILED] " + e.getMessage());
         }
     }
 

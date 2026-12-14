@@ -12,25 +12,16 @@ import java.util.List;
  * ============================================================================
  * MEMBER 2 (Brain) - SlotAllocator Class
  * ============================================================================
- * Yeh class parking slot allocate karne ka mukhya ALGORITHM (dimag) hai.
- * 
+ * Responsible for selecting the nearest available compatible parking bay.
+ *
  * DESIGN PRINCIPLES:
- * 1. PURE FUNCTION: Yeh sirf grid aur vehicle check karta hai. Grid me koi change nahi karta.
+ * 1. PURE ALLOCATION: Inspects the 2D grid without modifying any slot state.
  * 2. NEAREST-SLOT FORMULA:
- *    Distance = (floor * FLOOR_PENALTY) + slotIndex
- *    jaha FLOOR_PENALTY = 20 hai, aur exit point (Floor 0, Slot 0) par hai.
- *    Ramp chadhkar upar jane me mehnat aur time lagta hai, isliye floor penalty 20 rakhi hai.
- * 3. FALLBACK LOGIC:
- *    - EV: Pehle EV_CHARGING slot dhoondhta hai. Agar sab bhare hon toh REGULAR/LARGE slot
- *          me bhejta hai aur notice deta hai: "No EV slot free, assigned regular slot (no charging)".
- *    - Bike: Pehle SMALL slot prefer karti hai.
- *    - Car : REGULAR slot prefer karti hai.
- *    - SUV : Sirf LARGE slot me hi fit hoti hai.
- * 
- * COMPLEXITY:
- * - Time Complexity: O(F * S) -> 3 floors x 10 slots = max 30 checks (super fast).
- * - Viva Alternative: 10,000 slots ke liye PriorityQueue (Min-Heap) use kar sakte hain
- *   jisse O(1) peek aur O(log N) poll time milta hai.
+ *    Distance = (floor * FLOOR_PENALTY) + slotIndex, where exit is at (0, 0).
+ * 3. OOP PRIORITY & FALLBACK:
+ *    Delegates compatibility rules to VehicleType:
+ *    - Checks preferred slot type first (e.g. EV -> EV_CHARGING, BIKE -> SMALL).
+ *    - Falls back to allowed secondary slot types when preferred bays are full.
  * ============================================================================
  */
 public class SlotAllocator {
@@ -44,72 +35,29 @@ public class SlotAllocator {
 
         VehicleType vType = vehicle.getType();
 
-        // --------------------------------------------------------------------
-        // CASE 1: Electric Vehicle (EV)
-        // --------------------------------------------------------------------
-        if (vType == VehicleType.EV) {
-            ParkingSlot evSlot = findBestFreeSlotOfTypes(grid, List.of(SlotType.EV_CHARGING));
-            if (evSlot != null) {
-                return evSlot;
-            }
+        // 1. Prefer the vehicle's primary slot type across the garage
+        ParkingSlot preferredSlot = findBestFreeSlotOfTypes(grid, List.of(vType.getPreferredSlotType()));
+        if (preferredSlot != null) {
+            return preferredSlot;
+        }
 
-            // Fallback: regular/large slot
-            ParkingSlot fallbackSlot = findBestFreeSlotOfTypes(grid, List.of(SlotType.REGULAR, SlotType.LARGE));
+        // 2. Otherwise fall back to secondary compatible slot types defined in VehicleType
+        List<SlotType> fallbackTypes = vType.getCompatibleSlots().stream()
+                .filter(vType::isFallback)
+                .toList();
+
+        if (!fallbackTypes.isEmpty()) {
+            ParkingSlot fallbackSlot = findBestFreeSlotOfTypes(grid, fallbackTypes);
             if (fallbackSlot != null) {
-                System.out.println("[NOTICE] No EV slot free, assigned regular slot (no charging).");
+                if (vType == VehicleType.EV) {
+                    System.out.println("[NOTICE] No EV slot free, assigned regular slot (no charging).");
+                }
                 return fallbackSlot;
             }
-
-            throw new GarageFullException("Garage Full! No slot available for EV " + vehicle.getLicensePlate() + ".");
         }
 
-        // --------------------------------------------------------------------
-        // CASE 2: Bike (Prefers SMALL, falls back to REGULAR/LARGE)
-        // --------------------------------------------------------------------
-        if (vType == VehicleType.BIKE) {
-            ParkingSlot smallSlot = findBestFreeSlotOfTypes(grid, List.of(SlotType.SMALL));
-            if (smallSlot != null) {
-                return smallSlot;
-            }
-            ParkingSlot fallbackSlot = findBestFreeSlotOfTypes(grid, List.of(SlotType.REGULAR, SlotType.LARGE));
-            if (fallbackSlot != null) {
-                return fallbackSlot;
-            }
-            throw new GarageFullException("Garage Full! No slot available for Bike " + vehicle.getLicensePlate() + ".");
-        }
-
-        // --------------------------------------------------------------------
-        // CASE 3: Car (Prefers REGULAR, falls back to LARGE)
-        // --------------------------------------------------------------------
-        if (vType == VehicleType.CAR) {
-            ParkingSlot regSlot = findBestFreeSlotOfTypes(grid, List.of(SlotType.REGULAR));
-            if (regSlot != null) {
-                return regSlot;
-            }
-            ParkingSlot largeSlot = findBestFreeSlotOfTypes(grid, List.of(SlotType.LARGE));
-            if (largeSlot != null) {
-                return largeSlot;
-            }
-            throw new GarageFullException("Garage Full! No slot available for Car " + vehicle.getLicensePlate() + ".");
-        }
-
-        // --------------------------------------------------------------------
-        // CASE 4: SUV (Sirf LARGE slot)
-        // --------------------------------------------------------------------
-        if (vType == VehicleType.SUV) {
-            ParkingSlot largeSlot = findBestFreeSlotOfTypes(grid, List.of(SlotType.LARGE));
-            if (largeSlot != null) {
-                return largeSlot;
-            }
-            throw new GarageFullException("Garage Full! No LARGE slot available for SUV " + vehicle.getLicensePlate() + ".");
-        }
-
-        ParkingSlot candidate = findBestFreeSlotOfTypes(grid, vType.getCompatibleSlots());
-        if (candidate != null) {
-            return candidate;
-        }
-
-        throw new GarageFullException("Garage Full! No slot available for vehicle: " + vehicle);
+        throw new GarageFullException("Garage Full! No compatible slot available for "
+                + vType.name() + " (" + vehicle.getLicensePlate() + ").");
     }
 
     private ParkingSlot findBestFreeSlotOfTypes(ParkingSlot[][] grid, List<SlotType> allowedTypes) {

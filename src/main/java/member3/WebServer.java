@@ -1,8 +1,8 @@
 package member3;
 
+import member1.GarageSummary;
 import member1.ParkingGarage;
 import member1.ParkingSlot;
-import member1.SlotType;
 import member1.Ticket;
 import member1.Vehicle;
 import member1.VehicleType;
@@ -27,6 +27,7 @@ import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.concurrent.Executors;
 
 /**
@@ -108,6 +109,10 @@ public class WebServer {
      * and active parked vehicles so the dashboard is immediately populated on startup/refresh.
      */
     public synchronized void seedDefaultData() {
+        seedDemoScenario();
+    }
+
+    private void seedDemoScenario() {
         garage.reset();
         LocalDateTime now = LocalDateTime.now();
 
@@ -233,45 +238,29 @@ public class WebServer {
             int totalFloors = grid.length;
             int slotsPerFloor = grid[0].length;
 
-            // Revenue breakdown by vehicle type
-            double bikeRev = 0.0, carRev = 0.0, suvRev = 0.0, evRev = 0.0;
-            for (Ticket t : garage.getHistory()) {
-                double f = t.getTotalFee();
-                switch (t.getVehicle().getType()) {
-                    case BIKE -> bikeRev += f;
-                    case CAR  -> carRev += f;
-                    case SUV  -> suvRev += f;
-                    case EV   -> evRev += f;
-                }
-            }
-
-            // Active vehicle count by type
-            int activeBikes = 0, activeCars = 0, activeSuvs = 0, activeEvs = 0;
-            for (Ticket t : garage.getActiveTickets().values()) {
-                switch (t.getVehicle().getType()) {
-                    case BIKE -> activeBikes++;
-                    case CAR  -> activeCars++;
-                    case SUV  -> activeSuvs++;
-                    case EV   -> activeEvs++;
-                }
-            }
+            GarageSummary summary = garage.getSummarySnapshot();
+            Map<VehicleType, Double> revByType = garage.getRevenueByVehicleType();
+            Map<VehicleType, Integer> activeByType = garage.getActiveVehicleCountByType();
 
             StringBuilder json = new StringBuilder();
             json.append("{");
             json.append("\"totalFloors\":").append(totalFloors).append(",");
             json.append("\"slotsPerFloor\":").append(slotsPerFloor).append(",");
-            json.append("\"totalCapacity\":").append(garage.getTotalCapacity()).append(",");
-            json.append("\"activeVehicles\":").append(garage.getActiveVehicleCount()).append(",");
-            json.append("\"freeSlots\":").append(garage.getAvailableSlotsCount()).append(",");
-            json.append("\"totalRevenue\":").append(String.format(Locale.US, "%.2f", garage.getTotalRevenue())).append(",");
-            json.append("\"bikeRevenue\":").append(String.format(Locale.US, "%.2f", bikeRev)).append(",");
-            json.append("\"carRevenue\":").append(String.format(Locale.US, "%.2f", carRev)).append(",");
-            json.append("\"suvRevenue\":").append(String.format(Locale.US, "%.2f", suvRev)).append(",");
-            json.append("\"evRevenue\":").append(String.format(Locale.US, "%.2f", evRev)).append(",");
-            json.append("\"activeBikes\":").append(activeBikes).append(",");
-            json.append("\"activeCars\":").append(activeCars).append(",");
-            json.append("\"activeSuvs\":").append(activeSuvs).append(",");
-            json.append("\"activeEvs\":").append(activeEvs).append(",");
+            json.append("\"totalCapacity\":").append(summary.totalCapacity()).append(",");
+            json.append("\"activeVehicles\":").append(summary.activeVehicles()).append(",");
+            json.append("\"freeSlots\":").append(summary.availableSlots()).append(",");
+            json.append("\"occupancyRate\":").append(String.format(Locale.US, "%.1f", summary.occupancyRate())).append(",");
+            json.append("\"peakOccupancy\":").append(summary.peakOccupancy()).append(",");
+            json.append("\"totalFines\":").append(String.format(Locale.US, "%.2f", garage.getTotalFinesCollected())).append(",");
+            json.append("\"totalRevenue\":").append(String.format(Locale.US, "%.2f", summary.totalRevenue())).append(",");
+            json.append("\"bikeRevenue\":").append(String.format(Locale.US, "%.2f", revByType.getOrDefault(VehicleType.BIKE, 0.0))).append(",");
+            json.append("\"carRevenue\":").append(String.format(Locale.US, "%.2f", revByType.getOrDefault(VehicleType.CAR, 0.0))).append(",");
+            json.append("\"suvRevenue\":").append(String.format(Locale.US, "%.2f", revByType.getOrDefault(VehicleType.SUV, 0.0))).append(",");
+            json.append("\"evRevenue\":").append(String.format(Locale.US, "%.2f", revByType.getOrDefault(VehicleType.EV, 0.0))).append(",");
+            json.append("\"activeBikes\":").append(activeByType.getOrDefault(VehicleType.BIKE, 0)).append(",");
+            json.append("\"activeCars\":").append(activeByType.getOrDefault(VehicleType.CAR, 0)).append(",");
+            json.append("\"activeSuvs\":").append(activeByType.getOrDefault(VehicleType.SUV, 0)).append(",");
+            json.append("\"activeEvs\":").append(activeByType.getOrDefault(VehicleType.EV, 0)).append(",");
             json.append("\"floors\":[");
 
             for (int f = totalFloors - 1; f >= 0; f--) {
@@ -291,6 +280,9 @@ public class WebServer {
                     slotsJson.append("\"slotTypeName\":\"").append(escape(slot.getSlotType().getDisplayName())).append("\",");
                     slotsJson.append("\"symbol\":\"").append(escape(slot.getSlotType().getDisplaySymbol())).append("\",");
                     slotsJson.append("\"occupied\":").append(slot.isOccupied()).append(",");
+                    slotsJson.append("\"available\":").append(slot.isAvailable()).append(",");
+                    slotsJson.append("\"maintenance\":").append(slot.isUnderMaintenance()).append(",");
+                    slotsJson.append("\"reserved\":").append(slot.isReserved()).append(",");
                     slotsJson.append("\"distance\":").append(SlotAllocator.computeDistance(slot.getFloor(), slot.getSlotNumber())).append(",");
 
                     if (slot.isOccupied()) {
@@ -334,18 +326,17 @@ public class WebServer {
             String body = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
             String rawPlate = extractJsonValue(body, "plate");
             String rawType = extractJsonValue(body, "type");
+            String ownerName = extractJsonValue(body, "ownerName");
+            String contactNumber = extractJsonValue(body, "contactNumber");
 
             try {
                 String cleanPlate = InputValidator.validateAndNormalizePlate(rawPlate);
-                if (rawType == null || rawType.trim().isEmpty()) {
-                    throw new InvalidInputException("Vehicle type selection is required (BIKE, CAR, SUV, EV).");
-                }
-                VehicleType vType = VehicleType.valueOf(rawType.trim().toUpperCase());
-                Vehicle vehicle = new Vehicle(cleanPlate, vType);
+                VehicleType vType = InputValidator.parseVehicleType(rawType);
+                Vehicle vehicle = new Vehicle(cleanPlate, vType, ownerName, contactNumber);
 
                 Ticket ticket = garage.parkVehicle(vehicle);
 
-                boolean isFallback = (vType == VehicleType.EV && ticket.getSlot().getSlotType() != SlotType.EV_CHARGING);
+                boolean isFallback = (vType == VehicleType.EV && vType.isFallback(ticket.getSlot().getSlotType()));
                 String notice = isFallback ? "No EV slot free, assigned regular slot (no charging)." : null;
 
                 String res = String.format(Locale.US,
@@ -381,14 +372,18 @@ public class WebServer {
 
             String body = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
             String rawPlate = extractJsonValue(body, "plate");
+            String paymentMethod = extractJsonValue(body, "paymentMethod");
 
             try {
                 String cleanPlate = InputValidator.validateAndNormalizePlate(rawPlate);
                 Ticket ticket = garage.exitVehicle(cleanPlate);
+                if (paymentMethod != null && !paymentMethod.isBlank()) {
+                    ticket.markPaid(paymentMethod);
+                }
                 FeeBreakdown fee = ticket.getFeeBreakdown();
 
                 String res = String.format(Locale.US,
-                        "{\"success\":true,\"ticketId\":\"%s\",\"plate\":\"%s\",\"vehicleType\":\"%s\",\"slotId\":\"%s\",\"slotType\":\"%s\",\"entryTime\":\"%s\",\"exitTime\":\"%s\",\"totalMinutes\":%d,\"billableHours\":%d,\"parkingFee\":%.2f,\"chargingFee\":%.2f,\"wrongSlotFine\":%.2f,\"wrongSlotReason\":%s,\"totalFee\":%.2f,\"chargingApplied\":%b}",
+                        "{\"success\":true,\"ticketId\":\"%s\",\"plate\":\"%s\",\"vehicleType\":\"%s\",\"slotId\":\"%s\",\"slotType\":\"%s\",\"entryTime\":\"%s\",\"exitTime\":\"%s\",\"totalMinutes\":%d,\"billableHours\":%d,\"parkingFee\":%.2f,\"chargingFee\":%.2f,\"wrongSlotFine\":%.2f,\"wrongSlotReason\":%s,\"totalFee\":%.2f,\"chargingApplied\":%b,\"paid\":%b,\"paymentMethod\":%s}",
                         ticket.getTicketId(),
                         ticket.getVehicle().getLicensePlate(),
                         ticket.getVehicle().getType().name(),
@@ -403,7 +398,9 @@ public class WebServer {
                         ticket.getWrongSlotFine(),
                         ticket.getWrongSlotReason() != null ? "\"" + escape(ticket.getWrongSlotReason()) + "\"" : "null",
                         ticket.getTotalFee(),
-                        fee.isChargingApplied());
+                        fee.isChargingApplied(),
+                        ticket.isPaid(),
+                        ticket.getPaymentMethod() != null ? "\"" + escape(ticket.getPaymentMethod()) + "\"" : "null");
 
                 sendJson(exchange, 200, res);
 
@@ -432,11 +429,9 @@ public class WebServer {
 
             try {
                 String cleanPlate = InputValidator.validateAndNormalizePlate(rawPlate);
-                if (actualSlotId == null || actualSlotId.trim().isEmpty()) {
-                    throw new InvalidInputException("Actual slot ID is required (e.g. F0-S07).");
-                }
+                String validSlotId = InputValidator.validateSlotId(actualSlotId);
 
-                Ticket ticket = garage.reportWrongSlot(cleanPlate, actualSlotId.trim());
+                Ticket ticket = garage.reportWrongSlot(cleanPlate, validSlotId);
                 String res = String.format(Locale.US,
                         "{\"success\":true,\"message\":\"Wrong-slot violation recorded & fine applied!\",\"ticketId\":\"%s\",\"plate\":\"%s\",\"assignedSlotId\":\"%s\",\"actualSlotId\":\"%s\",\"wrongSlotFine\":%.2f,\"reason\":\"%s\"}",
                         ticket.getTicketId(),
@@ -497,46 +492,7 @@ public class WebServer {
             if (handleOptions(exchange)) return;
 
             try {
-                garage.reset();
-                LocalDateTime now = LocalDateTime.now();
-
-                Vehicle[] demoVehicles = new Vehicle[]{
-                        new Vehicle("MH12BK0001", VehicleType.BIKE), // Will checkout (2h stay)
-                        new Vehicle("DL01CR2002", VehicleType.CAR),  // Will checkout (3h stay)
-                        new Vehicle("KA05SV3003", VehicleType.SUV),  // Will checkout (26h stay: Daily cap)
-                        new Vehicle("MH01EV1001", VehicleType.EV),   // Will checkout (4h stay: EV Charging fee)
-                        new Vehicle("MH01EV1002", VehicleType.EV),
-                        new Vehicle("KA01EV2001", VehicleType.EV),
-                        new Vehicle("KA01EV2002", VehicleType.EV),
-                        new Vehicle("DL04EV3001", VehicleType.EV),
-                        new Vehicle("DL04EV3002", VehicleType.EV),
-                        new Vehicle("HR26EV4001", VehicleType.EV),   // EV Fallback to regular slot!
-                        new Vehicle("MH14BK2020", VehicleType.BIKE), // Stays active
-                        new Vehicle("DL08CR3030", VehicleType.CAR),  // Stays active
-                        new Vehicle("KA02SV4040", VehicleType.SUV)   // Stays active
-                };
-
-                for (int i = 0; i < demoVehicles.length; i++) {
-                    Vehicle v = demoVehicles[i];
-                    LocalDateTime entryTime;
-                    if (i == 0) entryTime = now.minusHours(2);
-                    else if (i == 1) entryTime = now.minusHours(3);
-                    else if (i == 2) entryTime = now.minusHours(26);
-                    else if (i == 3) entryTime = now.minusHours(4);
-                    else entryTime = now.minusMinutes((i + 1) * 15L);
-
-                    try {
-                        garage.parkVehicle(v, entryTime);
-                    } catch (Exception ignored) {
-                    }
-                }
-
-                // Checkouts for ALL 4 VEHICLE TYPES (Bike, Car, SUV, EV)
-                try { garage.exitVehicle("MH12BK0001", now); } catch (Exception ignored) {}
-                try { garage.exitVehicle("DL01CR2002", now); } catch (Exception ignored) {}
-                try { garage.exitVehicle("KA05SV3003", now); } catch (Exception ignored) {}
-                try { garage.exitVehicle("MH01EV1001", now); } catch (Exception ignored) {}
-
+                seedDemoScenario();
                 sendJson(exchange, 200, "{\"success\":true,\"message\":\"Automated Demo executed! All 4 vehicle types (Bike, Car, SUV, EV) parked and checked out with duration and revenue calculations.\"}");
 
             } catch (Exception e) {
@@ -585,8 +541,10 @@ public class WebServer {
                 json.append("\"billableHours\":\"").append(fee != null ? fee.billableHours() : 0).append("\",");
                 json.append("\"parkingFee\":\"").append(fee != null ? String.format(Locale.US, "%.2f", fee.parkingFee()) : "0.00").append("\",");
                 json.append("\"chargingFee\":\"").append(fee != null ? String.format(Locale.US, "%.2f", fee.chargingFee()) : "0.00").append("\",");
-                json.append("\"totalFee\":\"").append(fee != null ? String.format(Locale.US, "%.2f", fee.totalFee()) : "0.00").append("\",");
-                json.append("\"fee\":\"").append(fee != null ? String.format(Locale.US, "%.2f", fee.totalFee()) : "0.00").append("\",");
+                json.append("\"wrongSlotFine\":\"").append(String.format(Locale.US, "%.2f", t.getWrongSlotFine())).append("\",");
+                json.append("\"totalFee\":\"").append(String.format(Locale.US, "%.2f", t.getTotalFee())).append("\",");
+                json.append("\"fee\":\"").append(String.format(Locale.US, "%.2f", t.getTotalFee())).append("\",");
+                json.append("\"paid\":").append(t.isPaid()).append(",");
                 json.append("\"chargingApplied\":").append(fee != null && fee.isChargingApplied());
                 json.append("}");
             }

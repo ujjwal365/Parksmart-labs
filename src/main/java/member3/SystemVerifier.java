@@ -82,7 +82,32 @@ public class SystemVerifier {
             assertCheck(exitResp.statusCode() == 200 && exitResp.body().contains("\"success\":true") && exitResp.body().contains("\"totalFee\":"),
                     "Backend /api/exit completed checkout and calculated fee breakdown");
 
-            // 6. Test POST /api/demo
+            // 6. Test POST /api/wrong-slot (park, report wrong slot, exit with fine)
+            String wrongParkPayload = "{\"plate\":\"DL09WS1234\",\"type\":\"CAR\"}";
+            client.send(HttpRequest.newBuilder()
+                    .uri(URI.create(baseUrl + "/api/park"))
+                    .header("Content-Type", "application/json")
+                    .POST(HttpRequest.BodyPublishers.ofString(wrongParkPayload))
+                    .build(), HttpResponse.BodyHandlers.ofString());
+
+            String wrongSlotPayload = "{\"plate\":\"DL09WS1234\",\"actualSlotId\":\"F0-S07\"}";
+            HttpRequest wrongReq = HttpRequest.newBuilder()
+                    .uri(URI.create(baseUrl + "/api/wrong-slot"))
+                    .header("Content-Type", "application/json")
+                    .POST(HttpRequest.BodyPublishers.ofString(wrongSlotPayload))
+                    .build();
+            HttpResponse<String> wrongResp = client.send(wrongReq, HttpResponse.BodyHandlers.ofString());
+
+            HttpResponse<String> wrongExitResp = client.send(HttpRequest.newBuilder()
+                    .uri(URI.create(baseUrl + "/api/exit"))
+                    .header("Content-Type", "application/json")
+                    .POST(HttpRequest.BodyPublishers.ofString("{\"plate\":\"DL09WS1234\"}"))
+                    .build(), HttpResponse.BodyHandlers.ofString());
+            assertCheck(wrongResp.statusCode() == 200 && wrongResp.body().contains("\"wrongSlotFine\":850.00")
+                        && wrongExitResp.body().contains("\"totalFee\":850.00"),
+                    "Backend /api/wrong-slot recorded Rs. 850.00 fine and included it in exit totalFee");
+
+            // 7. Test POST /api/demo
             HttpRequest demoReq = HttpRequest.newBuilder()
                     .uri(URI.create(baseUrl + "/api/demo"))
                     .POST(HttpRequest.BodyPublishers.noBody())
@@ -91,7 +116,7 @@ public class SystemVerifier {
             assertCheck(demoResp.statusCode() == 200 && demoResp.body().contains("\"success\":true"),
                     "Backend /api/demo ran 10-car scripted simulation with EV fallback");
 
-            // 7. Verify post-demo garage state has active cars and revenue for all types
+            // 8. Verify post-demo garage state has active cars and revenue for all types
             HttpResponse<String> postDemoResp = client.send(stateReq, HttpResponse.BodyHandlers.ofString());
             assertCheck(postDemoResp.body().contains("\"activeVehicles\":9") &&
                         postDemoResp.body().contains("\"bikeRevenue\":") &&
@@ -100,7 +125,7 @@ public class SystemVerifier {
                         postDemoResp.body().contains("\"evRevenue\":"),
                     "Post-Demo State verified: 9 active vehicles and Bike, Car, SUV, EV revenues calculated");
 
-            // 8. Test POST /api/reset
+            // 9. Test POST /api/reset
             HttpRequest resetReq = HttpRequest.newBuilder()
                     .uri(URI.create(baseUrl + "/api/reset"))
                     .POST(HttpRequest.BodyPublishers.noBody())
@@ -110,7 +135,7 @@ public class SystemVerifier {
                     "Backend /api/reset cleared all bays back to 0 active vehicles");
 
             System.out.println("=".repeat(75));
-            System.out.println("🎉 ALL 8 FRONTEND & BACKEND INTEGRATION CHECKS PASSED SUCCESSFULLY! 🎉");
+            System.out.println("🎉 ALL 9 FRONTEND & BACKEND INTEGRATION CHECKS PASSED SUCCESSFULLY! 🎉");
             System.out.println("=".repeat(75));
 
         } catch (Exception e) {
