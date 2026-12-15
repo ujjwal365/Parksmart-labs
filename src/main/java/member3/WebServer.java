@@ -89,6 +89,9 @@ public class WebServer {
         server.createContext("/api/park", new ParkVehicleApi());
         server.createContext("/api/exit", new ExitVehicleApi());
         server.createContext("/api/wrong-slot", new WrongSlotApi());
+        server.createContext("/api/maintenance", new MaintenanceApi());
+        server.createContext("/api/reserve", new ReserveApi());
+        server.createContext("/api/vip", new VipApi());
         server.createContext("/api/find", new FindVehicleApi());
         server.createContext("/api/demo", new DemoApi());
         server.createContext("/api/reset", new ResetApi());
@@ -340,10 +343,12 @@ public class WebServer {
                 String notice = isFallback ? "No EV slot free, assigned regular slot (no charging)." : null;
 
                 String res = String.format(Locale.US,
-                        "{\"success\":true,\"message\":\"Vehicle parked successfully!\",\"ticketId\":\"%s\",\"plate\":\"%s\",\"vehicleType\":\"%s\",\"slotId\":\"%s\",\"slotType\":\"%s\",\"floor\":%d,\"notice\":%s}",
+                        "{\"success\":true,\"message\":\"Vehicle parked successfully!\",\"ticketId\":\"%s\",\"plate\":\"%s\",\"vehicleType\":\"%s\",\"ownerName\":%s,\"vip\":%b,\"slotId\":\"%s\",\"slotType\":\"%s\",\"floor\":%d,\"notice\":%s}",
                         ticket.getTicketId(),
                         cleanPlate,
                         vType.name(),
+                        vehicle.getOwnerName() != null ? "\"" + escape(vehicle.getOwnerName()) + "\"" : "null",
+                        garage.isVip(cleanPlate),
                         ticket.getSlot().getId(),
                         ticket.getSlot().getSlotType().getDisplayName(),
                         ticket.getSlot().getFloor(),
@@ -383,9 +388,10 @@ public class WebServer {
                 FeeBreakdown fee = ticket.getFeeBreakdown();
 
                 String res = String.format(Locale.US,
-                        "{\"success\":true,\"ticketId\":\"%s\",\"plate\":\"%s\",\"vehicleType\":\"%s\",\"slotId\":\"%s\",\"slotType\":\"%s\",\"entryTime\":\"%s\",\"exitTime\":\"%s\",\"totalMinutes\":%d,\"billableHours\":%d,\"parkingFee\":%.2f,\"chargingFee\":%.2f,\"wrongSlotFine\":%.2f,\"wrongSlotReason\":%s,\"totalFee\":%.2f,\"chargingApplied\":%b,\"paid\":%b,\"paymentMethod\":%s}",
+                        "{\"success\":true,\"ticketId\":\"%s\",\"plate\":\"%s\",\"ownerName\":%s,\"vehicleType\":\"%s\",\"slotId\":\"%s\",\"slotType\":\"%s\",\"entryTime\":\"%s\",\"exitTime\":\"%s\",\"totalMinutes\":%d,\"billableHours\":%d,\"parkingFee\":%.2f,\"chargingFee\":%.2f,\"wrongSlotFine\":%.2f,\"wrongSlotReason\":%s,\"totalFee\":%.2f,\"chargingApplied\":%b,\"paid\":%b,\"paymentMethod\":%s}",
                         ticket.getTicketId(),
                         ticket.getVehicle().getLicensePlate(),
+                        ticket.getVehicle().getOwnerName() != null ? "\"" + escape(ticket.getVehicle().getOwnerName()) + "\"" : "null",
                         ticket.getVehicle().getType().name(),
                         ticket.getSlot().getId(),
                         ticket.getSlot().getSlotType().getDisplayName(),
@@ -545,6 +551,7 @@ public class WebServer {
                 json.append("\"totalFee\":\"").append(String.format(Locale.US, "%.2f", t.getTotalFee())).append("\",");
                 json.append("\"fee\":\"").append(String.format(Locale.US, "%.2f", t.getTotalFee())).append("\",");
                 json.append("\"paid\":").append(t.isPaid()).append(",");
+                json.append("\"paymentMethod\":").append(t.getPaymentMethod() != null ? "\"" + escape(t.getPaymentMethod()) + "\"" : "null").append(",");
                 json.append("\"chargingApplied\":").append(fee != null && fee.isChargingApplied());
                 json.append("}");
             }
@@ -557,6 +564,82 @@ public class WebServer {
             long hours = d.toHours();
             long minutes = d.toMinutesPart();
             return String.format("%dh %02dm", hours, minutes);
+        }
+    }
+
+    /**
+     * POST /api/maintenance -> body: {"slotId": "F0-S02"} (toggles maintenance mode)
+     */
+    private class MaintenanceApi implements HttpHandler {
+        @Override
+        public void handle(HttpExchange exchange) throws IOException {
+            if (handleOptions(exchange)) return;
+            if (!"POST".equalsIgnoreCase(exchange.getRequestMethod())) {
+                sendJson(exchange, 405, "{\"success\":false,\"error\":\"Method Not Allowed\"}");
+                return;
+            }
+            String body = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
+            try {
+                String slotId = InputValidator.validateSlotId(extractJsonValue(body, "slotId"));
+                ParkingSlot slot = garage.findSlotById(slotId)
+                        .orElseThrow(() -> new InvalidInputException("Slot not found: " + slotId));
+                boolean nextState = !slot.isUnderMaintenance();
+                garage.setSlotMaintenance(slotId, nextState);
+                sendJson(exchange, 200, String.format("{\"success\":true,\"slotId\":\"%s\",\"maintenance\":%b}", slotId, nextState));
+            } catch (Exception e) {
+                sendJson(exchange, 400, String.format("{\"success\":false,\"error\":\"%s\"}", escape(e.getMessage())));
+            }
+        }
+    }
+
+    /**
+     * POST /api/reserve -> body: {"slotId": "F0-S03"} (toggles reservation)
+     */
+    private class ReserveApi implements HttpHandler {
+        @Override
+        public void handle(HttpExchange exchange) throws IOException {
+            if (handleOptions(exchange)) return;
+            if (!"POST".equalsIgnoreCase(exchange.getRequestMethod())) {
+                sendJson(exchange, 405, "{\"success\":false,\"error\":\"Method Not Allowed\"}");
+                return;
+            }
+            String body = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
+            try {
+                String slotId = InputValidator.validateSlotId(extractJsonValue(body, "slotId"));
+                ParkingSlot slot = garage.findSlotById(slotId)
+                        .orElseThrow(() -> new InvalidInputException("Slot not found: " + slotId));
+                boolean nextState = !slot.isReserved();
+                if (nextState) {
+                    garage.reserveSlot(slotId);
+                } else {
+                    garage.cancelReservation(slotId);
+                }
+                sendJson(exchange, 200, String.format("{\"success\":true,\"slotId\":\"%s\",\"reserved\":%b}", slotId, nextState));
+            } catch (Exception e) {
+                sendJson(exchange, 400, String.format("{\"success\":false,\"error\":\"%s\"}", escape(e.getMessage())));
+            }
+        }
+    }
+
+    /**
+     * POST /api/vip -> body: {"plate": "MH12AB1234"}
+     */
+    private class VipApi implements HttpHandler {
+        @Override
+        public void handle(HttpExchange exchange) throws IOException {
+            if (handleOptions(exchange)) return;
+            if (!"POST".equalsIgnoreCase(exchange.getRequestMethod())) {
+                sendJson(exchange, 405, "{\"success\":false,\"error\":\"Method Not Allowed\"}");
+                return;
+            }
+            String body = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
+            try {
+                String plate = InputValidator.validateAndNormalizePlate(extractJsonValue(body, "plate"));
+                garage.addVipPlate(plate);
+                sendJson(exchange, 200, String.format("{\"success\":true,\"plate\":\"%s\",\"totalVips\":%d}", plate, garage.getVipPlates().size()));
+            } catch (Exception e) {
+                sendJson(exchange, 400, String.format("{\"success\":false,\"error\":\"%s\"}", escape(e.getMessage())));
+            }
         }
     }
 

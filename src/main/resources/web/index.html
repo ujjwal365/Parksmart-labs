@@ -216,7 +216,7 @@
             align-items: center;
         }
 
-        input[type="text"] {
+        input[type="text"], select {
             flex: 1;
             padding: 9px 12px;
             font-size: 0.92rem;
@@ -228,8 +228,36 @@
             background: var(--white);
         }
 
-        input[type="text"]:focus {
+        input[type="text"]:focus, select:focus {
             border-color: var(--primary-dark);
+        }
+
+        .input-normal {
+            text-transform: none !important;
+            font-weight: 600 !important;
+        }
+
+        .ops-mini-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+            gap: 12px;
+            margin-bottom: 14px;
+            padding-top: 12px;
+            border-top: 1px dashed var(--border-subtle);
+        }
+
+        .ops-mini-box {
+            background: #f8fafc;
+            border: 1px solid var(--border-subtle);
+            border-radius: 6px;
+            padding: 10px 12px;
+        }
+
+        .ops-mini-title {
+            font-size: 0.8rem;
+            font-weight: 800;
+            color: var(--primary-dark);
+            margin-bottom: 8px;
         }
 
         /* VEHICLE TYPE SELECTOR */
@@ -502,6 +530,20 @@
             color: var(--slot-filled-text);
         }
 
+        /* RESERVED: AMBER */
+        .slot-box.reserved {
+            background-color: #fef3c7;
+            border: 2px solid #d97706;
+            color: #92400e;
+        }
+
+        /* MAINTENANCE: SLATE GRAY */
+        .slot-box.maint {
+            background-color: #e5e7eb;
+            border: 2px solid #6b7280;
+            color: #374151;
+        }
+
         .slot-id-text {
             font-size: 0.8rem;
             font-weight: 800;
@@ -721,7 +763,7 @@
             <h1>Smart Parking Garage System</h1>
         </div>
         <div class="header-right">
-            <span class="badge-online">🟢 System Online (Port 8080)</span>
+            <span class="badge-online" id="onlineBadge">🟢 System Online</span>
             <span class="clock-box" id="liveClock">--:--:--</span>
         </div>
     </header>
@@ -754,7 +796,7 @@
             <div class="stat-card">
                 <div class="stat-label">Total Revenue Collected</div>
                 <div class="stat-num" id="dispRevenue">₹ 0.00</div>
-                <div class="stat-sub">All completed checkouts</div>
+                <div class="stat-sub" id="dispRevenueSub">All completed checkouts</div>
             </div>
         </div>
 
@@ -766,6 +808,7 @@
                     <div class="ops-title"><span>➕</span> Park Vehicle</div>
                     <div class="form-row">
                         <input type="text" id="parkPlate" placeholder="License Plate (e.g. MH12AB1234)" maxlength="12">
+                        <input type="text" id="parkOwner" class="input-normal" placeholder="Owner Name (optional)" maxlength="40">
                     </div>
                     <!-- VEHICLE TYPE BUTTONS -->
                     <div class="type-selector">
@@ -785,6 +828,11 @@
                     <div class="form-row">
                         <input type="text" id="exitPlate" placeholder="Plate to Exit or Find (e.g. DL01CR2002)"
                             maxlength="12">
+                        <select id="exitPayment" style="max-width: 115px;">
+                            <option value="CASH">CASH</option>
+                            <option value="UPI">UPI</option>
+                            <option value="CARD">CARD</option>
+                        </select>
                     </div>
                     <div style="display: flex; gap: 8px; margin-top: 18px;">
                         <button class="btn-gray" style="flex: 1;" onclick="findVehicle()">
@@ -796,6 +844,33 @@
                     </div>
                     <div style="font-size: 0.75rem; color: #64748b; margin-top: 8px; text-align: center;">
                         💡 <em>Tip: You can also click any red slot below to exit it directly!</em>
+                    </div>
+                </div>
+            </div>
+
+            <!-- EXTRA GARAGE OPERATIONS (WRONG-SLOT FINE, MAINTENANCE/RESERVE, VIP) -->
+            <div class="ops-mini-grid">
+                <div class="ops-mini-box">
+                    <div class="ops-mini-title">🚨 Report Wrong-Slot Fine (₹850)</div>
+                    <div class="form-row" style="margin-bottom: 0;">
+                        <input type="text" id="wrongPlate" placeholder="Plate" maxlength="12" style="padding: 6px 8px; font-size: 0.82rem;">
+                        <input type="text" id="wrongSlot" placeholder="Slot (F0-S07)" maxlength="8" style="max-width: 105px; padding: 6px 8px; font-size: 0.82rem;">
+                        <button class="btn-red" style="padding: 6px 10px; font-size: 0.78rem;" onclick="applyWrongSlot()">Fine</button>
+                    </div>
+                </div>
+                <div class="ops-mini-box">
+                    <div class="ops-mini-title">🛠️ Slot Maintenance / Reserve</div>
+                    <div class="form-row" style="margin-bottom: 0;">
+                        <input type="text" id="opSlotId" placeholder="Slot ID (F0-S02)" maxlength="8" style="padding: 6px 8px; font-size: 0.82rem;">
+                        <button class="btn-gray" style="padding: 6px 10px; font-size: 0.78rem;" onclick="toggleMaintenance()">Maint</button>
+                        <button class="btn-gray" style="padding: 6px 10px; font-size: 0.78rem;" onclick="toggleReserve()">Reserve</button>
+                    </div>
+                </div>
+                <div class="ops-mini-box">
+                    <div class="ops-mini-title">⭐ Register VIP Pass Plate</div>
+                    <div class="form-row" style="margin-bottom: 0;">
+                        <input type="text" id="vipPlate" placeholder="VIP Plate (MH12AB1234)" maxlength="12" style="padding: 6px 8px; font-size: 0.82rem;">
+                        <button class="btn-green" style="padding: 6px 10px; font-size: 0.78rem;" onclick="addVip()">Add VIP</button>
                     </div>
                 </div>
             </div>
@@ -904,12 +979,22 @@
                     <div class="legend-tag">
                         <span class="legend-box"
                             style="background: var(--slot-filled-bg); border: 2px solid var(--slot-filled-border);"></span>
-                        <span>RED = Filled Space</span>
+                        <span>RED = Filled</span>
                     </div>
                     <div class="legend-tag">
                         <span class="legend-box"
                             style="background: var(--slot-empty-bg); border: 2px solid var(--slot-empty-border);"></span>
-                        <span>LIGHT GREEN = Empty Space</span>
+                        <span>GREEN = Empty</span>
+                    </div>
+                    <div class="legend-tag">
+                        <span class="legend-box"
+                            style="background: #fef3c7; border: 2px solid #d97706;"></span>
+                        <span>AMBER = Reserved</span>
+                    </div>
+                    <div class="legend-tag">
+                        <span class="legend-box"
+                            style="background: #e5e7eb; border: 2px solid #6b7280;"></span>
+                        <span>GRAY = Maint</span>
                     </div>
                 </div>
             </div>
@@ -942,12 +1027,14 @@
                             <th>Billable</th>
                             <th>Parking Fee</th>
                             <th>Charging Fee</th>
+                            <th>Fine</th>
                             <th>Total Paid</th>
+                            <th>Pay</th>
                         </tr>
                     </thead>
                     <tbody id="historyBody">
                         <tr>
-                            <td colspan="11" style="text-align: center; color: #6b7280; padding: 18px;">
+                            <td colspan="13" style="text-align: center; color: #6b7280; padding: 18px;">
                                 No completed checkouts yet. Click "Run 1-Click Viva Demo" to generate Bike, Car, SUV,
                                 and EV bills.
                             </td>
@@ -976,6 +1063,7 @@
                 </div>
 
                 <div class="bill-row"><span>License Plate:</span><strong id="billPlate">--</strong></div>
+                <div class="bill-row" id="billOwnerRow" style="display: none;"><span>Owner:</span><strong id="billOwner">--</strong></div>
                 <div class="bill-row"><span>Vehicle Type:</span><strong id="billType">--</strong></div>
                 <div class="bill-row"><span>Slot Bay:</span><span id="billSlot">--</span></div>
                 <div class="bill-divider"></div>
@@ -987,6 +1075,9 @@
                 <div class="bill-row"><span>Base Parking Fee:</span><span id="billBaseFee">₹0.00</span></div>
                 <div class="bill-row" id="billChargingRow" style="display: none;"><span>EV Charging Fee:</span><span
                         id="billChargingFee">₹0.00</span></div>
+                <div class="bill-row" id="billFineRow" style="display: none; color: #dc2626; font-weight: 700;"><span>Wrong-Slot Fine:</span><span
+                        id="billFineFee">₹0.00</span></div>
+                <div class="bill-row"><span>Payment Status:</span><strong id="billPayment">COMPLETED</strong></div>
                 <div class="bill-total-row">
                     <span>TOTAL PAID:</span>
                     <span id="billTotal">₹0.00</span>
@@ -1006,6 +1097,9 @@
     <!-- JAVASCRIPT CONTROLLER (EASY TO UNDERSTAND & PRESENT IN VIVA) -->
     <script>
         let currentVehicleType = 'CAR';
+        if (window.location.host) {
+            document.getElementById('onlineBadge').textContent = `🟢 System Online (${window.location.host})`;
+        }
 
         // 1. CLOCK
         function updateClock() {
@@ -1049,8 +1143,9 @@
             document.getElementById('dispOccupied').textContent = data.activeVehicles;
             document.getElementById('dispRevenue').textContent = '₹ ' + data.totalRevenue;
 
-            const pct = ((data.activeVehicles / data.totalCapacity) * 100).toFixed(1);
-            document.getElementById('dispOccupiedSub').textContent = `${pct}% occupied`;
+            const pct = data.occupancyRate || ((data.activeVehicles / data.totalCapacity) * 100).toFixed(1);
+            document.getElementById('dispOccupiedSub').textContent = `${pct}% occupied • Peak: ${data.peakOccupancy ?? data.activeVehicles}`;
+            document.getElementById('dispRevenueSub').textContent = `Fines: ₹ ${data.totalFines || '0.00'}`;
 
             // Tariff stats breakdown
             document.getElementById('bikeActive').textContent = data.activeBikes || 0;
@@ -1095,8 +1190,12 @@
                 const gridEl = fCard.querySelector(`#slots-floor-${fl.floor}`);
                 fl.slots.forEach(slot => {
                     const box = document.createElement('div');
-                    // Empty = Light Green, Filled = Red
-                    box.className = `slot-box ${slot.occupied ? 'filled' : 'empty'}`;
+                    let stateClass = 'empty';
+                    if (slot.maintenance) stateClass = 'maint';
+                    else if (slot.reserved) stateClass = 'reserved';
+                    else if (slot.occupied) stateClass = 'filled';
+
+                    box.className = `slot-box ${stateClass}`;
                     box.id = `slot-${slot.id}`;
 
                     let shortType = 'CAR';
@@ -1104,7 +1203,33 @@
                     else if (slot.slotType === 'LARGE') shortType = 'SUV';
                     else if (slot.slotType === 'EV_CHARGING') shortType = '⚡ EV';
 
-                    if (slot.occupied) {
+                    if (slot.maintenance) {
+                        box.innerHTML = `
+                            <div>
+                                <div class="slot-id-text">${slot.id}</div>
+                                <span class="slot-type-badge">${shortType}</span>
+                            </div>
+                            <div class="slot-center">
+                                <div class="slot-status-word">MAINT [X]</div>
+                                <div class="slot-vtype">Unavailable</div>
+                            </div>
+                            <button class="slot-btn" onclick="event.stopPropagation(); toggleMaintenance('${slot.id}')">Enable</button>
+                        `;
+                        box.onclick = () => { document.getElementById('opSlotId').value = slot.id; };
+                    } else if (slot.reserved) {
+                        box.innerHTML = `
+                            <div>
+                                <div class="slot-id-text">${slot.id}</div>
+                                <span class="slot-type-badge">${shortType}</span>
+                            </div>
+                            <div class="slot-center">
+                                <div class="slot-status-word">RESERVED [R]</div>
+                                <div class="slot-vtype">Held Bay</div>
+                            </div>
+                            <button class="slot-btn" onclick="event.stopPropagation(); toggleReserve('${slot.id}')">Unreserve</button>
+                        `;
+                        box.onclick = () => { document.getElementById('opSlotId').value = slot.id; };
+                    } else if (slot.occupied) {
                         box.innerHTML = `
                             <div>
                                 <div class="slot-id-text">${slot.id}</div>
@@ -1131,8 +1256,11 @@
                             </div>
                             <button class="slot-btn" onclick="event.stopPropagation(); clickEmptySlot('${slot.slotType}')">+ Park</button>
                         `;
-                        // Clicking empty slot selects corresponding type
-                        box.onclick = () => clickEmptySlot(slot.slotType);
+                        // Clicking empty slot selects corresponding type and populates slot helper
+                        box.onclick = () => {
+                            document.getElementById('opSlotId').value = slot.id;
+                            clickEmptySlot(slot.slotType);
+                        };
                     }
 
                     gridEl.appendChild(box);
@@ -1148,7 +1276,7 @@
                 const tbody = document.getElementById('historyBody');
 
                 if (!list || list.length === 0) {
-                    tbody.innerHTML = `<tr><td colspan="11" style="text-align: center; color: #6b7280; padding: 18px;">No checkouts yet. Click "Run 1-Click Viva Demo" to see Bike, Car, SUV, and EV bills.</td></tr>`;
+                    tbody.innerHTML = `<tr><td colspan="13" style="text-align: center; color: #6b7280; padding: 18px;">No checkouts yet. Click "Run 1-Click Viva Demo" to see Bike, Car, SUV, and EV bills.</td></tr>`;
                     return;
                 }
 
@@ -1159,7 +1287,9 @@
                     const hrs = t.billableHours || '0';
                     const pFee = t.parkingFee || '0.00';
                     const cFee = t.chargingFee || '0.00';
+                    const fine = t.wrongSlotFine || '0.00';
                     const tFee = t.totalFee || t.fee || '0.00';
+                    const pay = t.paid ? (t.paymentMethod || 'PAID') : '-';
                     tr.innerHTML = `
                         <td><strong>#${t.ticketId}</strong></td>
                         <td><span class="slot-plate" style="font-size: 0.72rem;">${t.plate}</span></td>
@@ -1171,7 +1301,9 @@
                         <td>${hrs} hr(s)</td>
                         <td>₹ ${pFee}</td>
                         <td>₹ ${cFee}</td>
+                        <td style="color: ${parseFloat(fine) > 0 ? '#dc2626' : '#6b7280'}; font-weight: 700;">₹ ${fine}</td>
                         <td style="color: var(--primary-dark); font-weight: 800;">₹ ${tFee}</td>
+                        <td><strong>${pay}</strong></td>
                     `;
                     tbody.appendChild(tr);
                 });
@@ -1201,6 +1333,7 @@
         // 8. PARK ACTION
         async function submitPark() {
             const plate = document.getElementById('parkPlate').value.trim();
+            const ownerName = document.getElementById('parkOwner').value.trim();
             if (!plate) {
                 alert('Please enter license plate number (e.g. MH12AB1234)!');
                 return;
@@ -1210,13 +1343,15 @@
                 const res = await fetch('/api/park', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ plate, type: currentVehicleType })
+                    body: JSON.stringify({ plate, type: currentVehicleType, ownerName })
                 });
 
                 const data = await res.json();
                 if (data.success) {
                     document.getElementById('parkPlate').value = '';
-                    showToast(`✓ Parked ${data.plate} in Bay ${data.slotId}!`);
+                    document.getElementById('parkOwner').value = '';
+                    const vipTag = data.vip ? ' ⭐ VIP' : '';
+                    showToast(`✓ Parked ${data.plate}${vipTag} in Bay ${data.slotId}!`);
                     if (data.notice) alert(data.notice);
                     await loadGarageData();
                     highlightBay(data.slotId);
@@ -1231,6 +1366,7 @@
         // 9. EXIT ACTION
         async function submitExit() {
             const plate = document.getElementById('exitPlate').value.trim();
+            const paymentMethod = document.getElementById('exitPayment').value;
             if (!plate) {
                 alert('Please enter license plate number to exit!');
                 return;
@@ -1240,13 +1376,13 @@
                 const res = await fetch('/api/exit', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ plate })
+                    body: JSON.stringify({ plate, paymentMethod })
                 });
 
                 const data = await res.json();
                 if (data.success) {
                     document.getElementById('exitPlate').value = '';
-                    showToast(`✓ ${data.plate} checked out! Total: ₹${data.totalFee.toFixed(2)}`);
+                    showToast(`✓ ${data.plate} checked out (${data.paymentMethod || paymentMethod})! Total: ₹${data.totalFee.toFixed(2)}`);
                     await loadGarageData();
                     loadHistory();
                     showReceipt(data);
@@ -1262,6 +1398,15 @@
         function showReceipt(d) {
             document.getElementById('billTicket').textContent = '#' + d.ticketId;
             document.getElementById('billPlate').textContent = d.plate;
+
+            const ownerRow = document.getElementById('billOwnerRow');
+            if (d.ownerName) {
+                ownerRow.style.display = 'flex';
+                document.getElementById('billOwner').textContent = d.ownerName;
+            } else {
+                ownerRow.style.display = 'none';
+            }
+
             document.getElementById('billType').textContent = d.vehicleType;
             document.getElementById('billSlot').textContent = d.slotId + ' (' + d.slotType + ')';
             document.getElementById('billEntry').textContent = d.entryTime;
@@ -1278,8 +1423,118 @@
                 row.style.display = 'none';
             }
 
+            const fineRow = document.getElementById('billFineRow');
+            if (d.wrongSlotFine && d.wrongSlotFine > 0) {
+                fineRow.style.display = 'flex';
+                document.getElementById('billFineFee').textContent = `₹ ${d.wrongSlotFine.toFixed(2)}`;
+            } else {
+                fineRow.style.display = 'none';
+            }
+
+            document.getElementById('billPayment').textContent = d.paid ? `PAID (${d.paymentMethod})` : 'COMPLETED';
             document.getElementById('billTotal').textContent = `₹ ${d.totalFee.toFixed(2)}`;
             document.getElementById('receiptModal').classList.add('active');
+        }
+
+        // EXTRA GARAGE OPERATIONS
+        async function applyWrongSlot() {
+            const plate = document.getElementById('wrongPlate').value.trim();
+            const actualSlotId = document.getElementById('wrongSlot').value.trim();
+            if (!plate || !actualSlotId) {
+                alert('Enter both License Plate and Actual Slot ID (e.g. F0-S07).');
+                return;
+            }
+            try {
+                const res = await fetch('/api/wrong-slot', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ plate, actualSlotId })
+                });
+                const data = await res.json();
+                if (data.success) {
+                    document.getElementById('wrongPlate').value = '';
+                    document.getElementById('wrongSlot').value = '';
+                    showToast(`🚨 Fine ₹${data.wrongSlotFine.toFixed(2)} applied to ${data.plate} (moved to ${data.actualSlotId})`);
+                    await loadGarageData();
+                    highlightBay(data.actualSlotId);
+                } else {
+                    alert(data.error);
+                }
+            } catch (err) {
+                showToast('Wrong-slot error: ' + err.message);
+            }
+        }
+
+        async function toggleMaintenance(slotOverride) {
+            const slotId = (slotOverride || document.getElementById('opSlotId').value).trim();
+            if (!slotId) {
+                alert('Enter a Slot ID (e.g. F0-S02) or click an empty bay first.');
+                return;
+            }
+            try {
+                const res = await fetch('/api/maintenance', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ slotId })
+                });
+                const data = await res.json();
+                if (data.success) {
+                    showToast(`🛠️ Slot ${data.slotId} maintenance: ${data.maintenance ? 'ON' : 'OFF'}`);
+                    await loadGarageData();
+                } else {
+                    alert(data.error);
+                }
+            } catch (err) {
+                showToast('Maintenance error: ' + err.message);
+            }
+        }
+
+        async function toggleReserve(slotOverride) {
+            const slotId = (slotOverride || document.getElementById('opSlotId').value).trim();
+            if (!slotId) {
+                alert('Enter a Slot ID (e.g. F0-S03) or click an empty bay first.');
+                return;
+            }
+            try {
+                const res = await fetch('/api/reserve', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ slotId })
+                });
+                const data = await res.json();
+                if (data.success) {
+                    showToast(`📌 Slot ${data.slotId}: ${data.reserved ? 'RESERVED' : 'UNRESERVED'}`);
+                    await loadGarageData();
+                } else {
+                    alert(data.error);
+                }
+            } catch (err) {
+                showToast('Reserve error: ' + err.message);
+            }
+        }
+
+        async function addVip() {
+            const plate = document.getElementById('vipPlate').value.trim();
+            if (!plate) {
+                alert('Enter a VIP license plate (e.g. MH12AB1234).');
+                return;
+            }
+            try {
+                const res = await fetch('/api/vip', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ plate })
+                });
+                const data = await res.json();
+                if (data.success) {
+                    document.getElementById('vipPlate').value = '';
+                    showToast(`⭐ VIP registered: ${data.plate} (Total VIPs: ${data.totalVips})`);
+                } else {
+                    alert(data.error);
+                }
+            } catch (err) {
+                showToast('VIP error: ' + err.message);
+            }
         }
 
         function closeReceipt() {
